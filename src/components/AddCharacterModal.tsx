@@ -1,0 +1,494 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import { X, Sparkles, Lock, Upload, Trash2, Tag, FileText, Link, Check, Smile } from 'lucide-react';
+import { Character } from '../types';
+import { playPop, playSuccess } from '../utils/audio';
+
+interface AddCharacterModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onSubmit: (characterData: Omit<Character, 'id' | 'createdAt'>) => void;
+  editingCharacter: Character | null;
+}
+
+const QUICK_TAG_SUGGESTIONS = [
+  '#GấuBông', '#ThỏHồng', '#MèoMáy', '#YêuThích', '#PhépThuật', '#QuàKỷNiệm', '#BôngMềm', '#ĐángYêu'
+];
+
+export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCharacter }: AddCharacterModalProps) {
+  const [name, setName] = useState('');
+  const [emoji, setEmoji] = useState('🧸'); // default hidden representation
+  const [tagInput, setTagInput] = useState('');
+  const [imageUrl, setImageUrl] = useState('');
+  const [shortDesc, setShortDesc] = useState('');
+  const [fullContent, setFullContent] = useState('');
+  const [linkUrl, setLinkUrl] = useState('');
+  const [privacy, setPrivacy] = useState<'public' | 'private'>('public');
+  const [password, setPassword] = useState('');
+  const [isTrending, setIsTrending] = useState(false);
+  const [isRecommended, setIsRecommended] = useState(false);
+  const [isNew, setIsNew] = useState(false);
+  
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Synchronize when editing character changes
+  useEffect(() => {
+    if (editingCharacter) {
+      setName(editingCharacter.name);
+      setEmoji(editingCharacter.emoji || '🧸');
+      
+      // Load tags
+      if (editingCharacter.tags && editingCharacter.tags.length > 0) {
+        setTagInput(editingCharacter.tags.join(' '));
+      } else if (editingCharacter.topic) {
+        const legacyTag = editingCharacter.topic.startsWith('#') 
+          ? editingCharacter.topic 
+          : `#${editingCharacter.topic}`;
+        setTagInput(legacyTag);
+      } else {
+        setTagInput('');
+      }
+      
+      setImageUrl(editingCharacter.imageUrl || '');
+      setShortDesc(editingCharacter.shortDesc || '');
+      setFullContent(editingCharacter.fullContent || editingCharacter.desc || '');
+      setLinkUrl(editingCharacter.linkUrl || '');
+      setPrivacy(editingCharacter.privacy);
+      setPassword(editingCharacter.password || '');
+      setIsTrending(editingCharacter.isTrending || false);
+      setIsRecommended(editingCharacter.isRecommended || false);
+      setIsNew(editingCharacter.isNew || false);
+    } else {
+      // Reset form
+      setName('');
+      setEmoji('🧸');
+      setTagInput('');
+      setImageUrl('');
+      setShortDesc('');
+      setFullContent('');
+      setLinkUrl('');
+      setPrivacy('public');
+      setPassword('');
+      setIsTrending(false);
+      setIsRecommended(false);
+      setIsNew(true); // Default to new for newly added
+    }
+  }, [editingCharacter, isOpen]);
+
+  // Click suggestion to add tag
+  const handleAddSuggestedTag = (suggested: string) => {
+    playPop();
+    setTagInput((prev) => {
+      const currentTags = prev.split(/\s+/).filter(Boolean);
+      if (!currentTags.includes(suggested)) {
+        return [...currentTags, suggested].join(' ');
+      }
+      return prev;
+    });
+  };
+
+  // Handle phone & desktop file upload
+  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    // Soft alert if file > 2MB (prevents localstorage quota limits)
+    if (file.size > 2 * 1024 * 1024) {
+      alert('Kích thước ảnh lớn quá (tối đa 2MB thôi bạn nhé để lưu trữ mượt mà)! 🌸');
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      setImageUrl(reader.result as string);
+      playSuccess();
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const triggerFileSelect = () => {
+    playPop();
+    fileInputRef.current?.click();
+  };
+
+  const handleRemoveUploadedImage = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    playPop();
+    setImageUrl('');
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name.trim()) return;
+
+    const parsedTags = tagInput
+      .split(/\s+/)
+      .filter(Boolean)
+      .map(t => t.startsWith('#') ? t : `#${t}`);
+
+    onSubmit({
+      name,
+      emoji,
+      tags: parsedTags,
+      shortDesc: shortDesc.trim() || undefined,
+      desc: fullContent.trim(), // fallback
+      fullContent: fullContent.trim() || undefined,
+      imageUrl: imageUrl.trim() || undefined,
+      linkUrl: linkUrl.trim() || undefined,
+      privacy,
+      password: privacy === 'private' ? password : '',
+      isTrending,
+      isRecommended,
+      isNew,
+    });
+    
+    playSuccess();
+    onClose();
+  };
+
+  if (!isOpen) return null;
+
+  return (
+    <AnimatePresence>
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+        {/* Backdrop filter blur */}
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          onClick={() => {
+            playPop();
+            onClose();
+          }}
+          className="absolute inset-0 bg-stone-900/40 backdrop-blur-md"
+        />
+
+        {/* Modal content body */}
+        <motion.div
+          initial={{ opacity: 0, scale: 0.9, y: 20 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={{ opacity: 0, scale: 0.9, y: 20 }}
+          transition={{ type: 'spring', damping: 25, stiffness: 300 }}
+          className="relative bg-white w-full max-w-lg rounded-[32px] border-4 border-pink-medium p-6 md:p-8 shadow-2xl z-10 max-h-[90vh] overflow-y-auto custom-scrollbar"
+        >
+          {/* Close button */}
+          <button
+            onClick={() => {
+              playPop();
+              onClose();
+            }}
+            className="absolute top-5 right-5 w-9 h-9 rounded-full bg-pink-light hover:bg-pink-medium text-pink-dark flex items-center justify-center cursor-pointer transition-colors"
+          >
+            <X size={18} />
+          </button>
+
+          {/* Modal Header */}
+          <div className="text-center mb-6">
+            <span className="inline-block bg-pink-light text-pink-dark text-xs font-bold px-3 py-1 rounded-full mb-2">
+              {editingCharacter ? '✨ Chỉnh sửa' : '💖 Thêm mới'}
+            </span>
+            <h2 className="font-display text-2xl font-bold text-pink-dark flex items-center justify-center gap-2">
+              <Sparkles size={20} className="text-pink-accent" />
+              {editingCharacter ? 'Sửa Nhân Vật' : 'Đăng Tải Nhân Vật'}
+            </h2>
+            <p className="text-xs text-stone-400 font-medium mt-1">
+              {editingCharacter ? 'Cập nhật lại thông tin người bạn gấu hồng' : 'Tạo thêm một người bạn gấu hồng dễ thương mới'}
+            </p>
+          </div>
+
+          {/* Modal Form */}
+          <form onSubmit={handleSubmit} className="space-y-4">
+            {/* Character Name */}
+            <div>
+              <label className="block text-xs font-bold text-stone-500 mb-1.5 uppercase tracking-wide">
+                Tên nhân vật *
+              </label>
+              <input
+                type="text"
+                required
+                maxLength={40}
+                placeholder="Ví dụ: Mofurun, Bunny Pink, v.v..."
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className="w-full px-4 py-2.5 border-2 border-pink-light rounded-xl outline-none focus:border-pink-medium transition-colors text-sm font-medium text-stone-700 bg-pink-light/10"
+              />
+            </div>
+
+            {/* Tags Input (Each space is a new tag) */}
+            <div>
+              <label className="block text-xs font-bold text-stone-500 mb-1.5 uppercase tracking-wide flex items-center gap-1.5">
+                <Tag size={13} className="text-pink-accent" />
+                Tags (Cách nhau bởi khoảng trắng)
+              </label>
+              <input
+                type="text"
+                placeholder="Ví dụ: #gau_bong #thohong"
+                value={tagInput}
+                onChange={(e) => setTagInput(e.target.value)}
+                className="w-full px-4 py-2.5 border-2 border-pink-light rounded-xl outline-none focus:border-pink-medium transition-colors text-sm font-medium text-stone-700 bg-pink-light/10"
+              />
+              
+              {/* Suggestions */}
+              <div className="mt-2 flex flex-wrap gap-1 items-center">
+                <span className="text-[10px] text-stone-400 font-bold block">Gợi ý tag sẵn:</span>
+                {QUICK_TAG_SUGGESTIONS.map((sTag) => {
+                  const currentTags = tagInput.split(/\s+/).filter(Boolean);
+                  const isIncluded = currentTags.includes(sTag);
+                  return (
+                    <button
+                      key={sTag}
+                      type="button"
+                      onClick={() => handleAddSuggestedTag(sTag)}
+                      disabled={isIncluded}
+                      className={`text-[9px] px-2 py-0.5 rounded-full font-bold border transition-colors ${
+                        isIncluded
+                          ? 'bg-stone-100 text-stone-300 border-stone-200 cursor-not-allowed'
+                          : 'bg-pink-light/30 text-pink-dark hover:bg-pink-light border-pink-medium/10'
+                      }`}
+                    >
+                      {sTag}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Portrait Image File Upload */}
+            <div>
+              <label className="block text-xs font-bold text-stone-500 mb-1.5 uppercase tracking-wide flex items-center gap-1.5">
+                <Upload size={13} className="text-pink-accent" />
+                Tải ảnh lên (Từ điện thoại hoặc máy tính)
+              </label>
+              
+              <input
+                type="file"
+                ref={fileInputRef}
+                accept="image/*"
+                onChange={handleImageUpload}
+                className="hidden"
+              />
+
+              <div
+                onClick={triggerFileSelect}
+                className="border-2 border-dashed border-pink-medium/40 hover:border-pink-medium bg-pink-light/5 hover:bg-pink-light/10 rounded-2xl p-4 flex flex-col items-center justify-center gap-2 cursor-pointer transition-all min-h-[120px] text-center"
+              >
+                {imageUrl ? (
+                  <div className="relative w-full max-w-[150px] h-28 rounded-xl overflow-hidden border-2 border-pink-light group">
+                    <img
+                      src={imageUrl}
+                      alt="Xem trước chân dung"
+                      className="w-full h-full object-cover"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleRemoveUploadedImage}
+                      className="absolute top-1 right-1 w-6 h-6 bg-red-500 hover:bg-red-600 text-white rounded-full flex items-center justify-center transition-colors shadow-md cursor-pointer"
+                      title="Xoá ảnh này"
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <div className="w-10 h-10 rounded-full bg-pink-light text-pink-dark flex items-center justify-center">
+                      <Upload size={18} />
+                    </div>
+                    <div>
+                      <p className="text-xs font-bold text-pink-dark">Nhấp để tải ảnh lên</p>
+                      <p className="text-[10px] text-stone-400 mt-0.5">Hỗ trợ chụp trực tiếp từ camera hoặc thư viện ảnh</p>
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {/* Short Description (500 chars limit) */}
+            <div>
+              <label className="block text-xs font-bold text-stone-500 mb-1.5 uppercase tracking-wide flex items-center gap-1.5">
+                <FileText size={13} className="text-pink-accent" />
+                Mô tả ngắn (Hiển thị ngay dưới tên - Tối đa 500 chữ)
+              </label>
+              <textarea
+                rows={2}
+                maxLength={500}
+                placeholder="Ví dụ: Thích sô-cô-la, uống trà chiều ngọt ngào và cực kỳ ấm áp..."
+                value={shortDesc}
+                onChange={(e) => setShortDesc(e.target.value)}
+                className="w-full px-4 py-2.5 border-2 border-pink-light rounded-xl outline-none focus:border-pink-medium transition-colors text-sm font-medium text-stone-700 bg-pink-light/10 resize-none"
+              />
+              <span className="text-[9px] text-stone-400 float-right mt-1">
+                {shortDesc.length}/500 ký tự
+              </span>
+            </div>
+
+            {/* Detailed Content - Cuộc đời của họ (10000 từ limit) */}
+            <div>
+              <label className="block text-xs font-bold text-stone-500 mb-1.5 uppercase tracking-wide">
+                Cuộc đời của họ (Tối đa 10,000 từ) *
+              </label>
+              <textarea
+                rows={4}
+                required
+                placeholder="Nhập câu chuyện cuộc đời nhân vật tại đây..."
+                value={fullContent}
+                onChange={(e) => {
+                  const text = e.target.value;
+                  const words = text.trim() ? text.trim().split(/\s+/).length : 0;
+                  if (words > 10000) {
+                    const wordsArray = text.trim().split(/\s+/).slice(0, 10000);
+                    setFullContent(wordsArray.join(' '));
+                  } else {
+                    setFullContent(text);
+                  }
+                }}
+                className="w-full px-4 py-3 border-2 border-pink-light rounded-xl outline-none focus:border-pink-medium transition-colors text-sm font-medium text-stone-700 bg-pink-light/10 resize-y min-h-[300px] leading-relaxed custom-scrollbar"
+              />
+              <div className="text-[11px] font-semibold text-stone-500 text-right mt-1.5">
+                {fullContent.trim() ? fullContent.trim().split(/\s+/).length : 0} từ / 10,000 từ tối đa
+              </div>
+            </div>
+
+            {/* Resource / External reference Link URL */}
+            <div>
+              <label className="block text-xs font-bold text-stone-500 mb-1.5 uppercase tracking-wide flex items-center gap-1">
+                <Link size={13} className="text-pink-accent" />
+                Đường dẫn liên kết ngoài (Tùy chọn Shopee, Instagram...)
+              </label>
+              <input
+                type="text"
+                placeholder="shopee.vn/san-pham-gau-bong..."
+                value={linkUrl}
+                onChange={(e) => setLinkUrl(e.target.value)}
+                className="w-full px-4 py-2.5 border-2 border-pink-light rounded-xl outline-none focus:border-pink-medium transition-colors text-xs font-medium text-stone-700 bg-pink-light/10"
+              />
+            </div>
+
+            {/* Highlight Flags */}
+            <div className="bg-pink-light/5 p-3 rounded-2xl border-2 border-dashed border-pink-light/60">
+              <span className="block text-xs font-bold text-stone-500 mb-2 uppercase tracking-wide">
+                Đặc điểm nổi bật
+              </span>
+              <div className="flex flex-wrap gap-4">
+                <label className="flex items-center gap-2 cursor-pointer select-none text-xs font-bold text-stone-600 hover:text-pink-dark transition-colors">
+                  <input
+                    type="checkbox"
+                    checked={isTrending}
+                    onChange={(e) => { playPop(); setIsTrending(e.target.checked); }}
+                    className="w-4 h-4 rounded text-pink-dark border-pink-medium focus:ring-pink-medium cursor-pointer"
+                  />
+                  <span>Đang xu hướng 🔥</span>
+                </label>
+
+                <label className="flex items-center gap-2 cursor-pointer select-none text-xs font-bold text-stone-600 hover:text-pink-dark transition-colors">
+                  <input
+                    type="checkbox"
+                    checked={isRecommended}
+                    onChange={(e) => { playPop(); setIsRecommended(e.target.checked); }}
+                    className="w-4 h-4 rounded text-pink-dark border-pink-medium focus:ring-pink-medium cursor-pointer"
+                  />
+                  <span>Mọi người đề cử 👍</span>
+                </label>
+
+                <label className="flex items-center gap-2 cursor-pointer select-none text-xs font-bold text-stone-600 hover:text-pink-dark transition-colors">
+                  <input
+                    type="checkbox"
+                    checked={isNew}
+                    onChange={(e) => { playPop(); setIsNew(e.target.checked); }}
+                    className="w-4 h-4 rounded text-pink-dark border-pink-medium focus:ring-pink-medium cursor-pointer"
+                  />
+                  <span>Mới đăng tải 🌟</span>
+                </label>
+              </div>
+            </div>
+
+            {/* Privacy Select */}
+            <div>
+              <label className="block text-xs font-bold text-stone-500 mb-1.5 uppercase tracking-wide">
+                Quyền riêng tư
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    playPop();
+                    setPrivacy('public');
+                  }}
+                  className={`py-2 px-4 rounded-xl text-xs font-bold border-2 transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                    privacy === 'public'
+                      ? 'bg-emerald-50 border-emerald-300 text-emerald-600'
+                      : 'bg-white border-stone-100 text-stone-400 hover:bg-stone-50'
+                  }`}
+                >
+                  <Smile size={14} /> Công khai (Tất cả)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    playPop();
+                    setPrivacy('private');
+                  }}
+                  className={`py-2 px-4 rounded-xl text-xs font-bold border-2 transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                    privacy === 'private'
+                      ? 'bg-amber-50 border-amber-300 text-amber-600'
+                      : 'bg-white border-stone-100 text-stone-400 hover:bg-stone-50'
+                  }`}
+                >
+                  <Lock size={13} /> Khóa mật khẩu
+                </button>
+              </div>
+            </div>
+
+            {/* Password input when Private */}
+            <AnimatePresence>
+              {privacy === 'private' && (
+                <motion.div
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: 'auto' }}
+                  exit={{ opacity: 0, height: 0 }}
+                  className="overflow-hidden"
+                >
+                  <div className="pt-2">
+                    <label className="block text-xs font-bold text-amber-600 mb-1 uppercase tracking-wide">
+                      Mật khẩu khóa nhân vật *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Nhập mật khẩu để khách xem mở khóa..."
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      className="w-full px-4 py-2 border-2 border-amber-200 rounded-xl outline-none focus:border-amber-400 transition-colors text-sm font-medium text-stone-700 bg-amber-50/20"
+                    />
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            {/* Action buttons */}
+            <div className="flex gap-3 pt-4 sticky bottom-0 bg-white pb-1">
+              <button
+                type="button"
+                onClick={() => {
+                  playPop();
+                  onClose();
+                }}
+                className="flex-1 py-2.5 bg-stone-100 text-stone-500 font-bold rounded-xl hover:bg-stone-200 cursor-pointer transition-colors text-xs"
+              >
+                Hủy bỏ
+              </button>
+              <button
+                type="submit"
+                className="flex-1 py-2.5 bg-pink-dark text-white font-bold rounded-xl hover:bg-pink-deep cursor-pointer shadow-lg shadow-pink-accent/25 transition-colors text-xs"
+              >
+                {editingCharacter ? 'Lưu thay đổi' : 'Đăng tải bé'}
+              </button>
+            </div>
+          </form>
+        </motion.div>
+      </div>
+    </AnimatePresence>
+  );
+}

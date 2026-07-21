@@ -1,0 +1,20 @@
+export interface Character {
+  id: string;
+  name: string;
+  emoji?: string;
+  topic?: string; // legacy topic
+  tags?: string[]; // e.g. ["#GấuBông", "#YêuThích"]
+  shortDesc?: string; // brief introduction
+  desc: string; // fallback or legacy field
+  fullContent?: string; // scrollable rich text/stories
+  imageUrl?: string; // image source link or base64 data URL
+  linkUrl?: string; // shop link or fan club link
+  privacy: 'public' | 'private';
+  password?: string;
+  createdAt: string;
+  isTrending?: boolean;
+  isRecommended?: boolean;
+  isNew?: boolean;
+  recommendations?: number;
+  nominations?: number;
+}

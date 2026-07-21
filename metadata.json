@@ -1,0 +1,6 @@
+{
+  "name": "Thế Giới Gấu Hồng",
+  "description": "Không gian lưu trữ và chia sẻ các nhân vật gấu hồng pastel dễ thương của bạn.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,62 @@
+:root {
+  --font-sans: "Quicksand", "Comfortaa", ui-sans-serif, sans-serif;
+  --font-display: "Fredoka", sans-serif;
+  
+  --color-pink-bg: #ffe5ec;
+  --color-pink-light: #fff0f3;
+  --color-pink-medium: #ffb3c1;
+  --color-pink-accent: #ff85a1;
+  --color-pink-dark: #ff758f;
+  --color-pink-deep: #ff4f72;
+}
+
+body {
+  background-color: var(--color-pink-bg);
+  background-image: radial-gradient(#fff0f3 2px, transparent 2px);
+  background-size: 24px 24px;
+  color: #4a3e3d;
+  min-height: 100vh;
+}
+
+@keyframes gentle-float {
+  0% { transform: translateY(0px) rotate(0deg); }
+  50% { transform: translateY(-12px) rotate(2deg); }
+  100% { transform: translateY(0px) rotate(0deg); }
+}
+
+@keyframes cloud-move-left {
+  0% { transform: translateX(0); }
+  50% { transform: translateX(-20px); }
+  100% { transform: translateX(0); }
+}
+
+@keyframes cloud-move-right {
+  0% { transform: translateX(0); }
+  50% { transform: translateX(20px); }
+  100% { transform: translateX(0); }
+}
+
+.animate-float {
+  animation: gentle-float 6s ease-in-out infinite;
+}
+
+.animate-cloud-left {
+  animation: cloud-move-left 12s ease-in-out infinite;
+}
+
+.animate-cloud-right {
+  animation: cloud-move-right 16s ease-in-out infinite;
+}
+
+/* Custom scrollbar for scrollable description lists */
+.custom-scrollbar::-webkit-scrollbar {
+  width: 5px;
+}
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background-color: var(--color-pink-medium);
+  border-radius: 9999px;
+}
+
