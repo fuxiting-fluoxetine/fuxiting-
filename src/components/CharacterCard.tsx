@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Lock, Unlock, Trash2, Edit2, Check, X, ShieldAlert, Sparkle, ExternalLink } from 'lucide-react';
 import { Character } from '../types';
 import { playPop, playUnlock, playError } from '../utils/audio';
+import { useFirebase } from '../FirebaseProvider';
+import { auth } from '../firebase';
 
 interface CharacterCardProps {
   key?: string | number;
@@ -21,11 +23,33 @@ export default function CharacterCard({ character, isOwner, onDelete, onEdit, on
   const [shakeError, setShakeError] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
+  const storyRef = useRef<HTMLDivElement>(null);
   const [showToast, setShowToast] = useState(false);
+  const [imgError, setImgError] = useState(false);
+  const { user, signIn } = useFirebase();
 
   const handleRecommend = () => {
     playPop();
     onNominate(character.id);
+  };
+
+  const handleGGAILink = async () => {
+    playPop();
+    let currentUser = user;
+    if (!currentUser) {
+      try {
+        await signIn();
+        currentUser = auth.currentUser;
+      } catch (e) {
+        console.error('Sign in failed', e);
+        return;
+      }
+    }
+    
+    if (currentUser) {
+      const url = character.linkUrl.startsWith('http') ? character.linkUrl : `https://${character.linkUrl}`;
+      window.open(url, '_blank', 'noopener,noreferrer');
+    }
   };
 
   const isPrivate = character.privacy === 'private';
@@ -70,7 +94,6 @@ export default function CharacterCard({ character, isOwner, onDelete, onEdit, on
 
   return (
     <motion.div
-      layout
       initial={{ opacity: 0, y: 15 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.9 }}
@@ -111,7 +134,7 @@ export default function CharacterCard({ character, isOwner, onDelete, onEdit, on
         {/* Character Portrait Box */}
         <div className="relative w-full h-52 rounded-2xl overflow-hidden mt-6 border-2 border-pink-light bg-stone-50 shadow-inner">
           <AnimatePresence mode="wait">
-            {character.imageUrl ? (
+            {character.imageUrl && !imgError ? (
               <motion.img
                 key="real-image"
                 src={character.imageUrl}
@@ -121,6 +144,7 @@ export default function CharacterCard({ character, isOwner, onDelete, onEdit, on
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
+                onError={() => setImgError(true)}
               />
             ) : (
               <motion.div
@@ -168,7 +192,7 @@ export default function CharacterCard({ character, isOwner, onDelete, onEdit, on
               )}
               {character.isNew && (
                 <span className="bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded-md text-[11px] font-bold border border-emerald-200 shadow-2xs flex items-center gap-0.5">
-                  Mới 🌟
+                  Mới đăng tải 🌟
                 </span>
               )}
 
@@ -208,19 +232,38 @@ export default function CharacterCard({ character, isOwner, onDelete, onEdit, on
               <span className="font-bold text-pink-dark mb-1">Cuộc đời của họ:</span>
               <div className="text-[11px] bg-[#fff9fa] p-2.5 rounded-xl border border-dashed border-pink-medium/60 whitespace-pre-wrap leading-relaxed text-stone-600">
                 {isExpanded ? (
-                  <>
-                    {character.fullContent || character.desc}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        playPop();
-                        setIsExpanded(false);
-                      }}
-                      className="text-pink-dark font-bold hover:underline block mt-1 cursor-pointer text-left"
+                  <div className="flex flex-col text-left">
+                    <div 
+                      ref={storyRef}
+                      className="max-h-[380px] overflow-y-auto custom-scrollbar pr-1.5 scroll-smooth whitespace-pre-wrap leading-relaxed text-stone-600"
                     >
-                      Thu gọn
-                    </button>
-                  </>
+                      {character.fullContent || character.desc}
+                    </div>
+                    <div className="flex justify-between items-center mt-2 border-t border-pink-light/60 pt-2 text-[10px]">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playPop();
+                          setIsExpanded(false);
+                        }}
+                        className="text-pink-dark font-bold hover:underline cursor-pointer"
+                      >
+                        Thu gọn
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playPop();
+                          if (storyRef.current) {
+                            storyRef.current.scrollTo({ top: 0, behavior: 'smooth' });
+                          }
+                        }}
+                        className="text-pink-accent font-bold hover:underline cursor-pointer flex items-center gap-1"
+                      >
+                        Cuộn lên đầu truyện ⬆️
+                      </button>
+                    </div>
+                  </div>
                 ) : (
                   <>
                     <span className="line-clamp-3">
@@ -310,16 +353,26 @@ export default function CharacterCard({ character, isOwner, onDelete, onEdit, on
                         <span>Mở khóa liên kết</span>
                       </button>
                     ) : (
-                      <a
-                        href={character.linkUrl.startsWith('http') ? character.linkUrl : `https://${character.linkUrl}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="w-full inline-flex items-center justify-center gap-1.5 bg-pink-dark hover:bg-pink-deep text-white text-xs font-bold py-2 px-3 rounded-xl cursor-pointer transition-all shadow-xs hover:shadow-sm"
-                        onClick={() => playPop()}
-                      >
-                        <ExternalLink size={12} />
-                        <span>Xem thêm chi tiết</span>
-                      </a>
+                      <div className="flex flex-col gap-2">
+                        <button
+                          type="button"
+                          onClick={handleGGAILink}
+                          className="w-full inline-flex items-center justify-center gap-1.5 bg-pink-light border-2 border-pink-medium text-pink-dark hover:bg-pink-medium hover:text-white text-xs font-bold py-2.5 px-3 rounded-xl cursor-pointer transition-all shadow-xs hover:shadow-sm"
+                        >
+                          <span>GGAI studio</span>
+                        </button>
+                        {(character.creatorUrl || "https://www.facebook.com/lynz.kawaii") && (
+                          <a
+                            href={character.creatorUrl || "https://www.facebook.com/lynz.kawaii"}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="w-full inline-flex items-center justify-center gap-1.5 bg-pink-light border-2 border-pink-medium text-pink-dark hover:bg-pink-medium hover:text-white text-xs font-bold py-2.5 px-3 rounded-xl cursor-pointer transition-all shadow-xs hover:shadow-sm"
+                            onClick={() => playPop()}
+                          >
+                            <span>Facebook creator</span>
+                          </a>
+                        )}
+                      </div>
                     )}
                   </motion.div>
                 )

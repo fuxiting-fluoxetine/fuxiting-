@@ -1,4 +1,7 @@
-:root {
+@import url('https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Comfortaa:wght@400;500;600;700&family=Quicksand:wght@400;500;600;700&display=swap');
+@import "tailwindcss";
+
+@theme {
   --font-sans: "Quicksand", "Comfortaa", ui-sans-serif, sans-serif;
   --font-display: "Fredoka", sans-serif;
   
@@ -10,12 +13,32 @@
   --color-pink-deep: #ff4f72;
 }
 
+html {
+  scroll-behavior: smooth;
+}
+
+html, body {
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  min-height: 100vh;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  -webkit-overflow-scrolling: touch !important;
+}
+
+#root {
+  width: 100%;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
 body {
   background-color: var(--color-pink-bg);
   background-image: radial-gradient(#fff0f3 2px, transparent 2px);
   background-size: 24px 24px;
   color: #4a3e3d;
-  min-height: 100vh;
 }
 
 @keyframes gentle-float {

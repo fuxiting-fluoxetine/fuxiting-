@@ -93,15 +93,43 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
     if (!file) return;
 
     // Soft alert if file > 2MB (prevents localstorage quota limits)
-    if (file.size > 2 * 1024 * 1024) {
-      alert('Kích thước ảnh lớn quá (tối đa 2MB thôi bạn nhé để lưu trữ mượt mà)! 🌸');
+    if (file.size > 5 * 1024 * 1024) {
+      alert('Kích thước ảnh lớn quá (tối đa 5MB thôi bạn nhé để lưu trữ mượt mà)! 🌸');
       return;
     }
 
     const reader = new FileReader();
     reader.onloadend = () => {
-      setImageUrl(reader.result as string);
-      playSuccess();
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        const MAX_WIDTH = 800;
+        const MAX_HEIGHT = 800;
+        let width = img.width;
+        let height = img.height;
+
+        if (width > height) {
+          if (width > MAX_WIDTH) {
+            height *= MAX_WIDTH / width;
+            width = MAX_WIDTH;
+          }
+        } else {
+          if (height > MAX_HEIGHT) {
+            width *= MAX_HEIGHT / height;
+            height = MAX_HEIGHT;
+          }
+        }
+
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        ctx?.drawImage(img, 0, 0, width, height);
+
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.7);
+        setImageUrl(dataUrl);
+        playSuccess();
+      };
+      img.src = reader.result as string;
     };
     reader.readAsDataURL(file);
   };
@@ -256,52 +284,65 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
               </div>
             </div>
 
-            {/* Portrait Image File Upload */}
+            {/* Portrait Image File Upload & URL */}
             <div>
               <label className="block text-xs font-bold text-stone-500 mb-1.5 uppercase tracking-wide flex items-center gap-1.5">
                 <Upload size={13} className="text-pink-accent" />
-                Tải ảnh lên (Từ điện thoại hoặc máy tính)
+                Ảnh đại diện (Tải lên hoặc dán URL)
               </label>
               
-              <input
-                type="file"
-                ref={fileInputRef}
-                accept="image/*"
-                onChange={handleImageUpload}
-                className="hidden"
-              />
+              <div className="space-y-3">
+                <input
+                  type="text"
+                  placeholder="Hoặc dán URL ảnh tại đây..."
+                  value={imageUrl}
+                  onChange={(e) => setImageUrl(e.target.value)}
+                  className="w-full px-4 py-2.5 border-2 border-pink-light rounded-xl outline-none focus:border-pink-medium transition-colors text-sm font-medium text-stone-700 bg-pink-light/10"
+                />
 
-              <div
-                onClick={triggerFileSelect}
-                className="border-2 border-dashed border-pink-medium/40 hover:border-pink-medium bg-pink-light/5 hover:bg-pink-light/10 rounded-2xl p-4 flex flex-col items-center justify-center gap-2 cursor-pointer transition-all min-h-[120px] text-center"
-              >
-                {imageUrl ? (
-                  <div className="relative w-full max-w-[150px] h-28 rounded-xl overflow-hidden border-2 border-pink-light group">
-                    <img
-                      src={imageUrl}
-                      alt="Xem trước chân dung"
-                      className="w-full h-full object-cover"
-                    />
-                    <button
-                      type="button"
-                      onClick={handleRemoveUploadedImage}
-                      className="absolute top-1 right-1 w-6 h-6 bg-red-500 hover:bg-red-600 text-white rounded-full flex items-center justify-center transition-colors shadow-md cursor-pointer"
-                      title="Xoá ảnh này"
-                    >
-                      <Trash2 size={12} />
-                    </button>
-                  </div>
-                ) : (
-                  <>
-                    <div className="w-10 h-10 rounded-full bg-pink-light text-pink-dark flex items-center justify-center">
-                      <Upload size={18} />
+                <input
+                  type="file"
+                  ref={fileInputRef}
+                  accept="image/*"
+                  onChange={handleImageUpload}
+                  className="hidden"
+                />
+
+                <div
+                  onClick={triggerFileSelect}
+                  className="border-2 border-dashed border-pink-medium/40 hover:border-pink-medium bg-pink-light/5 hover:bg-pink-light/10 rounded-2xl p-4 flex flex-col items-center justify-center gap-2 cursor-pointer transition-all min-h-[120px] text-center"
+                >
+                  {imageUrl ? (
+                    <div className="relative w-full max-w-[150px] h-28 rounded-xl overflow-hidden border-2 border-pink-light group">
+                      <img
+                        src={imageUrl}
+                        alt="Xem trước chân dung"
+                        className="w-full h-full object-cover"
+                        onError={(e) => {
+                          (e.target as HTMLImageElement).src = 'data:image/svg+xml;charset=UTF-8,%3Csvg%20width%3D%22150%22%20height%3D%22112%22%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%3E%3Crect%20width%3D%22150%22%20height%3D%22112%22%20fill%3D%22%23ddd%22%2F%3E%3Ctext%20x%3D%2250%25%22%20y%3D%2250%25%22%20font-family%3D%22Arial%22%20font-size%3D%2212%22%20text-anchor%3D%22middle%22%20dominant-baseline%3D%22middle%22%20fill%3D%22%23555%22%3EẢnh lỗi%3C%2Ftext%3E%3C%2Fsvg%3E';
+                        }}
+                      />
+                      <button
+                        type="button"
+                        onClick={handleRemoveUploadedImage}
+                        className="absolute top-1 right-1 w-6 h-6 bg-red-500 hover:bg-red-600 text-white rounded-full flex items-center justify-center transition-colors shadow-md cursor-pointer"
+                        title="Xoá ảnh này"
+                      >
+                        <Trash2 size={12} />
+                      </button>
                     </div>
-                    <div>
-                      <p className="text-xs font-bold text-pink-dark">Nhấp để tải ảnh lên</p>
-                      <p className="text-[10px] text-stone-400 mt-0.5">Hỗ trợ chụp trực tiếp từ camera hoặc thư viện ảnh</p>
-                    </div>
-                  </>
-                )}
+                  ) : (
+                    <>
+                      <div className="w-10 h-10 rounded-full bg-pink-light text-pink-dark flex items-center justify-center">
+                        <Upload size={18} />
+                      </div>
+                      <div>
+                        <p className="text-xs font-bold text-pink-dark">Nhấp để tải ảnh lên</p>
+                        <p className="text-[10px] text-stone-400 mt-0.5">Hỗ trợ chụp trực tiếp từ camera hoặc thư viện ảnh</p>
+                      </div>
+                    </>
+                  )}
+                </div>
               </div>
             </div>
 

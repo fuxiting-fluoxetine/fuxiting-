@@ -9,6 +9,7 @@ export interface Character {
   fullContent?: string; // scrollable rich text/stories
   imageUrl?: string; // image source link or base64 data URL
   linkUrl?: string; // shop link or fan club link
+  creatorUrl?: string; // facebook or other creator link
   privacy: 'public' | 'private';
   password?: string;
   createdAt: string;
