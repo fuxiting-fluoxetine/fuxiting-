@@ -149,11 +149,11 @@ export default function CharacterCard({ character, isOwner, onDelete, onEdit, on
 
 
           {/* Tags & Categories */}
-          {(character.categories?.length || character.tags?.length || character.topic || character.isTrending || character.isRecommended || character.isNew) ? (
+          {((Array.isArray(character.categories) && character.categories.length > 0) || (Array.isArray(character.tags) && character.tags.length > 0) || character.topic || character.isTrending || character.isRecommended || character.isNew) ? (
             <div className="flex flex-wrap gap-1 items-center">
               <span className="font-bold text-pink-dark mr-1">Tags:</span>
 
-              {character.categories && character.categories.map((cat) => (
+              {Array.isArray(character.categories) && character.categories.map((cat) => (
                 <span
                   key={cat}
                   className="bg-purple-50 text-purple-700 px-2 py-0.5 rounded-md text-[11px] font-bold border border-purple-200 shadow-2xs"

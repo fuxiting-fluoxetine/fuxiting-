@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Sparkles, Heart } from 'lucide-react';
 import { playGiggle, playPop, playSuccess, playError } from '../utils/audio';
+import { safeGetItem, safeSetItem } from '../utils/storage';
 
 // Assuming Character interface needs to be imported or defined here
 import { Character } from '../types';
@@ -30,14 +31,14 @@ export default function BearHeader({ characters, onSelectCharacter, user }: Bear
     setHasNoMatch(false);
 
     const storageKey = user ? `last_exploded_date_${user.uid}` : 'last_exploded_date';
-    const isExplodedToday = localStorage.getItem(storageKey) === new Date().toDateString();
+    const isExplodedToday = safeGetItem(storageKey) === new Date().toDateString();
     setIsSleeping(isExplodedToday);
   }, [user]);
 
   const handleBearClick = () => {
     // Check if user already exploded it today
     const storageKey = user ? `last_exploded_date_${user.uid}` : 'last_exploded_date';
-    const lastExplodedDate = localStorage.getItem(storageKey);
+    const lastExplodedDate = safeGetItem(storageKey);
     const today = new Date().toDateString();
     if (lastExplodedDate === today) {
       playError();
@@ -110,7 +111,7 @@ export default function BearHeader({ characters, onSelectCharacter, user }: Bear
       setHasNoMatch(false);
       
       // Mark as exploded for today
-      localStorage.setItem(storageKey, new Date().toDateString());
+      safeSetItem(storageKey, new Date().toDateString());
       setIsSleeping(true);
       
       // Regenerate after 1.5s

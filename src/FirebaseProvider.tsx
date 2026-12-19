@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
+import { safeGetItem, safeSetItem, safeRemoveItem } from './utils/storage';
 
 // We'll create a fake User interface to match what the app expects
 export interface FakeUser {
@@ -21,7 +22,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const savedUser = localStorage.getItem('pinkbear_user');
+    const savedUser = safeGetItem('pinkbear_user');
     if (savedUser) {
       try {
         setUser(JSON.parse(savedUser));
@@ -41,12 +42,12 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       displayName: nickname,
       email: null
     };
-    localStorage.setItem('pinkbear_user', JSON.stringify(newUser));
+    safeSetItem('pinkbear_user', JSON.stringify(newUser));
     setUser(newUser);
   };
 
   const logOut = async () => {
-    localStorage.removeItem('pinkbear_user');
+    safeRemoveItem('pinkbear_user');
     setUser(null);
   };
 

@@ -1,9 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
-  Plus, Search, SlidersHorizontal, Heart, Sparkles, 
-  Music, Volume2, VolumeX, Shield, ShieldCheck, LogOut, 
-  Share2, Key, Info, HelpCircle, Check, Coffee, User as UserIcon,
+  Plus, Search, Heart, Sparkles, 
+  ShieldCheck, LogOut, 
+  Share2, Key, Coffee, User as UserIcon,
   ArrowUp
 } from 'lucide-react';
 
@@ -16,6 +16,7 @@ import YouTubeMusicBox from './components/YouTubeMusicBox';
 import { 
   playPop, playSuccess, playUnlock, playError 
 } from './utils/audio';
+import { safeGetItem, safeSetItem, safeRemoveItem } from './utils/storage';
 import { useFirebase } from './FirebaseProvider';
 import { db } from './firebase';
 import { collection, addDoc, query, where, getDocs, Timestamp, doc, updateDoc, setDoc, increment } from 'firebase/firestore';
@@ -80,7 +81,7 @@ export default function App() {
 
   // --- Owner (Admin) Session State ---
   const [isOwner, setIsOwner] = useState(() => {
-    return localStorage.getItem('pink_bear_owner_session') === 'true';
+    return safeGetItem('pink_bear_owner_session') === 'true';
   });
   const [showRegisterModal, setShowRegisterModal] = useState(false);
   const [registerNickname, setRegisterNickname] = useState('');
@@ -175,7 +176,7 @@ export default function App() {
     e.preventDefault();
     if (adminPasswordInput === 'iamtotumac') {
       setIsOwner(true);
-      localStorage.setItem('pink_bear_owner_session', 'true');
+      safeSetItem('pink_bear_owner_session', 'true');
       setShowAdminLogin(false);
       setAdminPasswordInput('');
       setAdminLoginError(false);
@@ -191,7 +192,7 @@ export default function App() {
   const handleAdminLogout = () => {
     playPop();
     setIsOwner(false);
-    localStorage.removeItem('pink_bear_owner_session');
+    safeRemoveItem('pink_bear_owner_session');
     showToast('🔒 Đã thoát chế độ Chủ sở hữu.');
   };
 
@@ -389,10 +390,11 @@ export default function App() {
   };
 
   const hasCategory = (char: Character, cat: CharacterCategory) => {
-    if (char.categories?.includes(cat)) return true;
+    if (Array.isArray(char.categories) && char.categories.includes(cat)) return true;
     const normalizedCat = cat.toLowerCase().replace(/[^a-z0-9]/g, '');
-    return (char.tags || []).some((t) => {
-      const normalizedTag = t.toLowerCase().replace(/^#/, '').replace(/[^a-z0-9]/g, '');
+    const tags = Array.isArray(char.tags) ? char.tags : [];
+    return tags.some((t) => {
+      const normalizedTag = String(t).toLowerCase().replace(/^#/, '').replace(/[^a-z0-9]/g, '');
       return normalizedTag === normalizedCat;
     });
   };
@@ -400,8 +402,8 @@ export default function App() {
   // --- Filtered and Sorted Characters ---
   const filteredCharacters = characters.filter(char => {
     // Search match across multiple fields
-    const tagsString = char.tags ? char.tags.join(' ') : '';
-    const categoriesString = char.categories ? char.categories.join(' ') : '';
+    const tagsString = Array.isArray(char.tags) ? char.tags.join(' ') : '';
+    const categoriesString = Array.isArray(char.categories) ? char.categories.join(' ') : '';
     const text = (
       (char.name || '') + ' ' + 
       (char.desc || '') + ' ' + 
