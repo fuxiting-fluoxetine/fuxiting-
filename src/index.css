@@ -1,9 +1,9 @@
-@import url('https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Comfortaa:wght@400;500;600;700&family=Quicksand:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Quicksand:wght@400;500;600;700&family=Tinos:ital,wght@0,400;0,700;1,400;1,700&display=swap');
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Quicksand", "Comfortaa", ui-sans-serif, sans-serif;
-  --font-display: "Fredoka", sans-serif;
+  --font-sans: "Quicksand", "Times New Roman", "Tinos", ui-sans-serif, sans-serif;
+  --font-display: "Times New Roman", "Tinos", Times, serif;
   
   --color-pink-bg: #ffe5ec;
   --color-pink-light: #fff0f3;

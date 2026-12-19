@@ -3,8 +3,6 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Lock, Unlock, Trash2, Edit2, Check, X, ShieldAlert, Sparkle, ExternalLink } from 'lucide-react';
 import { Character } from '../types';
 import { playPop, playUnlock, playError } from '../utils/audio';
-import { useFirebase } from '../FirebaseProvider';
-import { auth } from '../firebase';
 
 interface CharacterCardProps {
   key?: string | number;
@@ -26,30 +24,10 @@ export default function CharacterCard({ character, isOwner, onDelete, onEdit, on
   const storyRef = useRef<HTMLDivElement>(null);
   const [showToast, setShowToast] = useState(false);
   const [imgError, setImgError] = useState(false);
-  const { user, signIn } = useFirebase();
 
   const handleRecommend = () => {
     playPop();
     onNominate(character.id);
-  };
-
-  const handleGGAILink = async () => {
-    playPop();
-    let currentUser = user;
-    if (!currentUser) {
-      try {
-        await signIn();
-        currentUser = auth.currentUser;
-      } catch (e) {
-        console.error('Sign in failed', e);
-        return;
-      }
-    }
-    
-    if (currentUser) {
-      const url = character.linkUrl.startsWith('http') ? character.linkUrl : `https://${character.linkUrl}`;
-      window.open(url, '_blank', 'noopener,noreferrer');
-    }
   };
 
   const isPrivate = character.privacy === 'private';
@@ -158,11 +136,6 @@ export default function CharacterCard({ character, isOwner, onDelete, onEdit, on
               </motion.div>
             )}
           </AnimatePresence>
-
-          {/* Chú gấu hồng nhỏ đính kèm ở góc dưới bên phải bức ảnh */}
-          <div className="absolute -bottom-1 -right-1 w-12 h-12 bg-pink-light border-4 border-pink-medium rounded-full flex items-center justify-center text-2xl shadow-md z-10">
-            🧸
-          </div>
         </div>
 
         {/* Content & Descriptions depending on locked state */}
@@ -355,13 +328,15 @@ export default function CharacterCard({ character, isOwner, onDelete, onEdit, on
                     ) : (
                       <div className="flex flex-col gap-2">
                         {character.linkUrl && (
-                          <button
-                            type="button"
-                            onClick={handleGGAILink}
+                          <a
+                            href={character.linkUrl.startsWith('http') ? character.linkUrl : `https://${character.linkUrl}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={() => playPop()}
                             className="w-full inline-flex items-center justify-center gap-1.5 bg-pink-light border-2 border-pink-medium text-pink-dark hover:bg-pink-medium hover:text-white text-xs font-bold py-2.5 px-3 rounded-xl cursor-pointer transition-all shadow-xs hover:shadow-sm"
                           >
                             <span>GGAI studio</span>
-                          </button>
+                          </a>
                         )}
                         {(character.creatorUrl || "https://www.facebook.com/lynz.kawaii") && (
                           <a

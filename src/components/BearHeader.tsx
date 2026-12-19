@@ -347,13 +347,13 @@ export default function BearHeader({ characters, onSelectCharacter, user }: Bear
       )}
 
       {/* Heading details ... */}
-      <h1 className="font-display text-4xl md:text-5xl font-extrabold text-pink-dark tracking-tight drop-shadow-[0_2px_4px_rgba(255,255,255,0.8)] flex items-center justify-center gap-2">
+      <h1 className="font-display text-4xl md:text-5xl font-bold text-pink-dark tracking-tight drop-shadow-[0_2px_4px_rgba(255,255,255,0.8)] flex items-center justify-center gap-2">
         <Sparkles className="text-pink-accent animate-pulse" size={24} />
-        Thế Giới Gấu Hồng
+        Phục Hi Đinh
         <Sparkles className="text-pink-accent animate-pulse" size={24} />
       </h1>
-      <p className="font-sans text-sm md:text-base text-stone-500 font-medium mt-2 max-w-md mx-auto">
-        Vương quốc mộng mơ lưu giữ những nhân vật gấu hồng và bạn bè dễ thương nhất của bạn! ✨🧸🌸
+      <p className="font-display text-sm md:text-base text-stone-500 font-medium mt-2 max-w-md mx-auto">
+        Fluoxetine
       </p>
     </header>
   );
