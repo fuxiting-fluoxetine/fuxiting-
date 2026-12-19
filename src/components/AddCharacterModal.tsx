@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { X, Sparkles, Lock, Upload, Trash2, Tag, FileText, Link, Check, Smile } from 'lucide-react';
+import { Copy, Check } from 'lucide-react';
 import { Character, CharacterCategory } from '../types';
 import { playPop, playSuccess } from '../utils/audio';
 import { getGoogleDriveDirectLink } from '../utils/drive';
+import { slugifyCharacterName, buildCharacterShareUrl } from '../utils/characterLink';
 
 interface AddCharacterModalProps {
   isOpen: boolean;
@@ -18,13 +19,15 @@ const QUICK_TAG_SUGGESTIONS = [
 
 export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCharacter }: AddCharacterModalProps) {
   const [name, setName] = useState('');
-  const [emoji, setEmoji] = useState('🧸'); // default hidden representation
+  const [emoji, setEmoji] = useState(''); // default hidden representation
   const [tagInput, setTagInput] = useState('');
   const [imageUrl, setImageUrl] = useState('');
   const [shortDesc, setShortDesc] = useState('');
   const [fullContent, setFullContent] = useState('');
   const [linkUrl, setLinkUrl] = useState('');
   const [creatorUrl, setCreatorUrl] = useState('');
+  const [customLink, setCustomLink] = useState('');
+  const [copiedLink, setCopiedLink] = useState(false);
   const [privacy, setPrivacy] = useState<'public' | 'private'>('public');
   const [password, setPassword] = useState('');
   const [isTrending, setIsTrending] = useState(false);
@@ -38,7 +41,7 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
   useEffect(() => {
     if (editingCharacter) {
       setName(editingCharacter.name);
-      setEmoji(editingCharacter.emoji || '🧸');
+      setEmoji(editingCharacter.emoji || '');
       
       // Load tags
       if (editingCharacter.tags && editingCharacter.tags.length > 0) {
@@ -57,6 +60,8 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
       setFullContent(editingCharacter.fullContent || editingCharacter.desc || '');
       setLinkUrl(editingCharacter.linkUrl || '');
       setCreatorUrl(editingCharacter.creatorUrl || '');
+      setCustomLink(editingCharacter.customLink || '');
+      setCopiedLink(false);
       setPrivacy(editingCharacter.privacy);
       setPassword(editingCharacter.password || '');
       setIsTrending(editingCharacter.isTrending || false);
@@ -66,13 +71,15 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
     } else {
       // Reset form
       setName('');
-      setEmoji('🧸');
+      setEmoji('');
       setTagInput('');
       setImageUrl('');
       setShortDesc('');
       setFullContent('');
       setLinkUrl('');
       setCreatorUrl('');
+      setCustomLink('');
+      setCopiedLink(false);
       setPrivacy('public');
       setPassword('');
       setIsTrending(false);
@@ -101,7 +108,7 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
 
     // Soft alert if file > 2MB (prevents localstorage quota limits)
     if (file.size > 5 * 1024 * 1024) {
-      alert('Kích thước ảnh lớn quá (tối đa 5MB thôi bạn nhé để lưu trữ mượt mà)! 🌸');
+      alert('Kích thước ảnh lớn quá (tối đa 5MB thôi bạn nhé để lưu trữ mượt mà)!');
       return;
     }
 
@@ -174,6 +181,7 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
       imageUrl: imageUrl.trim() || undefined,
       linkUrl: linkUrl.trim() || undefined,
       creatorUrl: creatorUrl.trim() || undefined,
+      customLink: customLink.trim() || undefined,
       privacy,
       password: privacy === 'private' ? password : '',
       isTrending,
@@ -217,18 +225,17 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
               playPop();
               onClose();
             }}
-            className="absolute top-5 right-5 w-9 h-9 rounded-full bg-pink-light hover:bg-pink-medium text-pink-dark flex items-center justify-center cursor-pointer transition-colors"
+            className="absolute top-5 right-5 px-3 py-1.5 rounded-full bg-pink-light hover:bg-pink-medium text-pink-dark text-xs font-bold flex items-center justify-center cursor-pointer transition-colors"
           >
-            <X size={18} />
+            Đóng
           </button>
 
           {/* Modal Header */}
           <div className="text-center mb-6">
             <span className="inline-block bg-pink-light text-pink-dark text-xs font-bold px-3 py-1 rounded-full mb-2">
-              {editingCharacter ? '✨ Chỉnh sửa' : '💖 Thêm mới'}
+              {editingCharacter ? 'Chỉnh sửa' : 'Thêm mới'}
             </span>
             <h2 className="font-display text-2xl font-bold text-pink-dark flex items-center justify-center gap-2">
-              <Sparkles size={20} className="text-pink-accent" />
               {editingCharacter ? 'Sửa Nhân Vật' : 'Đăng Tải Nhân Vật'}
             </h2>
             <p className="text-xs text-stone-400 font-medium mt-1">
@@ -256,8 +263,7 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
 
             {/* Tags Input (Each space is a new tag) */}
             <div>
-              <label className="block text-xs font-bold text-stone-500 mb-1.5 uppercase tracking-wide flex items-center gap-1.5">
-                <Tag size={13} className="text-pink-accent" />
+              <label className="block text-xs font-bold text-stone-500 mb-1.5 uppercase tracking-wide">
                 Tags (Cách nhau bởi khoảng trắng)
               </label>
               <input
@@ -295,8 +301,7 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
 
             {/* Portrait Image File Upload & URL */}
             <div>
-              <label className="block text-xs font-bold text-stone-500 mb-1.5 uppercase tracking-wide flex items-center gap-1.5">
-                <Upload size={13} className="text-pink-accent" />
+              <label className="block text-xs font-bold text-stone-500 mb-1.5 uppercase tracking-wide">
                 Ảnh đại diện (Kết nối Google Drive / Tải lên / Dán URL)
               </label>
               
@@ -313,9 +318,8 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
                 />
 
                 {imageUrl.includes('googleusercontent.com') && (
-                  <div className="text-[10px] text-emerald-600 font-bold bg-emerald-50 border border-emerald-200 rounded-lg p-2.5 flex items-center gap-1.5">
-                    <Check size={12} className="text-emerald-500 shrink-0" />
-                    <span>🔗 Đã kết nối với Google Drive thành công! Ảnh hiển thị ở độ phân giải gốc cao nhất (không giới hạn).</span>
+                  <div className="text-[10px] text-emerald-600 font-bold bg-emerald-50 border border-emerald-200 rounded-lg p-2.5">
+                    <span>Đã kết nối với Google Drive thành công! Ảnh hiển thị ở độ phân giải gốc cao nhất (không giới hạn).</span>
                   </div>
                 )}
 
@@ -344,22 +348,17 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
                       <button
                         type="button"
                         onClick={handleRemoveUploadedImage}
-                        className="absolute top-1 right-1 w-6 h-6 bg-red-500 hover:bg-red-600 text-white rounded-full flex items-center justify-center transition-colors shadow-md cursor-pointer"
+                        className="absolute top-1 right-1 px-2 py-0.5 bg-red-500 hover:bg-red-600 text-white text-[10px] font-bold rounded-full flex items-center justify-center transition-colors shadow-md cursor-pointer"
                         title="Xoá ảnh này"
                       >
-                        <Trash2 size={12} />
+                        Xóa
                       </button>
                     </div>
                   ) : (
-                    <>
-                      <div className="w-10 h-10 rounded-full bg-pink-light text-pink-dark flex items-center justify-center">
-                        <Upload size={18} />
-                      </div>
-                      <div>
-                        <p className="text-xs font-bold text-pink-dark">Nhấp để tải ảnh lên</p>
-                        <p className="text-[10px] text-stone-400 mt-0.5">Hoặc dùng liên kết Google Drive ở trên để giữ nguyên độ phân giải cực cao 🌸</p>
-                      </div>
-                    </>
+                    <div>
+                      <p className="text-xs font-bold text-pink-dark">Nhấp để tải ảnh lên</p>
+                      <p className="text-[10px] text-stone-400 mt-0.5">Hoặc dùng liên kết Google Drive ở trên để giữ nguyên độ phân giải cực cao</p>
+                    </div>
                   )}
                 </div>
               </div>
@@ -367,8 +366,7 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
 
             {/* Short Description (500 chars limit) */}
             <div>
-              <label className="block text-xs font-bold text-stone-500 mb-1.5 uppercase tracking-wide flex items-center gap-1.5">
-                <FileText size={13} className="text-pink-accent" />
+              <label className="block text-xs font-bold text-stone-500 mb-1.5 uppercase tracking-wide">
                 Mô tả ngắn (Hiển thị ngay dưới tên - Tối đa 500 chữ)
               </label>
               <textarea
@@ -411,10 +409,58 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
               </div>
             </div>
 
+            {/* Create Character Shareable Link */}
+            <div>
+              <label className="block text-xs font-bold text-stone-500 mb-1.5 uppercase tracking-wide">
+                Tạo liên kết nhân vật
+              </label>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  placeholder="Nhập mã liên kết (vd: tieu-bach) hoặc dán link..."
+                  value={customLink}
+                  onChange={(e) => setCustomLink(e.target.value)}
+                  className="flex-1 px-4 py-2.5 border-2 border-pink-light rounded-xl outline-none focus:border-pink-medium transition-colors text-xs font-medium text-stone-700 bg-pink-light/10"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    playPop();
+                    const slug = slugifyCharacterName(name) || `nhan-vat-${Date.now().toString(36).slice(-4)}`;
+                    setCustomLink(slug);
+                  }}
+                  className="px-3 py-2 bg-pink-light hover:bg-pink-medium text-pink-dark hover:text-white rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  Tạo tự động
+                </button>
+              </div>
+              {(customLink.trim() || editingCharacter?.id) && (
+                <div className="mt-2 flex items-center justify-between gap-2 bg-pink-light/15 border border-pink-light rounded-xl px-3 py-2">
+                  <span className="text-[11px] text-stone-600 font-medium truncate">
+                    {buildCharacterShareUrl(customLink, editingCharacter?.id)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playPop();
+                      const url = buildCharacterShareUrl(customLink, editingCharacter?.id);
+                      navigator.clipboard?.writeText(url);
+                      setCopiedLink(true);
+                      setTimeout(() => setCopiedLink(false), 2000);
+                    }}
+                    className="p-1.5 bg-white hover:bg-pink-light text-pink-dark border border-pink-light rounded-lg cursor-pointer transition-colors shrink-0"
+                    title="Sao chép liên kết nhân vật"
+                    aria-label="Sao chép liên kết nhân vật"
+                  >
+                    {copiedLink ? <Check size={13} className="text-emerald-600" /> : <Copy size={13} />}
+                  </button>
+                </div>
+              )}
+            </div>
+
             {/* Resource / External reference Link URL */}
             <div>
-              <label className="block text-xs font-bold text-stone-500 mb-1.5 uppercase tracking-wide flex items-center gap-1">
-                <Link size={13} className="text-pink-accent" />
+              <label className="block text-xs font-bold text-stone-500 mb-1.5 uppercase tracking-wide">
                 Đường dẫn liên kết ngoài (Tùy chọn Shopee, Instagram...)
               </label>
               <input
@@ -428,8 +474,7 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
 
             {/* Facebook Creator Link */}
             <div>
-              <label className="block text-xs font-bold text-stone-500 mb-1.5 uppercase tracking-wide flex items-center gap-1">
-                <span className="text-pink-accent font-extrabold text-sm select-none">f</span>
+              <label className="block text-xs font-bold text-stone-500 mb-1.5 uppercase tracking-wide">
                 Facebook creator (Khung dẫn link Facebook người tạo)
               </label>
               <input
@@ -454,7 +499,7 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
                     onChange={(e) => { playPop(); setIsTrending(e.target.checked); }}
                     className="w-4 h-4 rounded text-pink-dark border-pink-medium focus:ring-pink-medium cursor-pointer"
                   />
-                  <span>Đang xu hướng 🔥</span>
+                  <span>Đang xu hướng</span>
                 </label>
 
                 <label className="flex items-center gap-2 cursor-pointer select-none text-xs font-bold text-stone-600 hover:text-pink-dark transition-colors">
@@ -464,7 +509,7 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
                     onChange={(e) => { playPop(); setIsRecommended(e.target.checked); }}
                     className="w-4 h-4 rounded text-pink-dark border-pink-medium focus:ring-pink-medium cursor-pointer"
                   />
-                  <span>Mọi người đề cử 👍</span>
+                  <span>Mọi người đề cử</span>
                 </label>
 
                 <label className="flex items-center gap-2 cursor-pointer select-none text-xs font-bold text-stone-600 hover:text-pink-dark transition-colors">
@@ -474,7 +519,7 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
                     onChange={(e) => { playPop(); setIsNew(e.target.checked); }}
                     className="w-4 h-4 rounded text-pink-dark border-pink-medium focus:ring-pink-medium cursor-pointer"
                   />
-                  <span>Mới đăng tải 🌟</span>
+                  <span>Mới đăng tải</span>
                 </label>
               </div>
             </div>
@@ -528,7 +573,7 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
                       : 'bg-white border-stone-100 text-stone-400 hover:bg-stone-50'
                   }`}
                 >
-                  <Smile size={14} /> Công khai (Tất cả)
+                  Công khai (Tất cả)
                 </button>
                 <button
                   type="button"
@@ -542,7 +587,7 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
                       : 'bg-white border-stone-100 text-stone-400 hover:bg-stone-50'
                   }`}
                 >
-                  <Lock size={13} /> Khóa mật khẩu
+                  Khóa mật khẩu
                 </button>
               </div>
             </div>

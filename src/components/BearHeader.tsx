@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Sparkles, Heart } from 'lucide-react';
 import { playGiggle, playPop, playSuccess, playError } from '../utils/audio';
 import { safeGetItem, safeSetItem } from '../utils/storage';
 
@@ -23,6 +22,14 @@ export default function BearHeader({ characters, onSelectCharacter, user }: Bear
   });
   const [hasNoMatch, setHasNoMatch] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [showAccountBanner, setShowAccountBanner] = useState(true);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setShowAccountBanner(false);
+    }, 4400);
+    return () => clearTimeout(timer);
+  }, []);
 
   // --- Sync Bear State when User changes ---
   useEffect(() => {
@@ -147,6 +154,28 @@ export default function BearHeader({ characters, onSelectCharacter, user }: Bear
           </svg>
         </div>
       </div>
+
+      {/* Step 1: Dialog box appears -> Step 2: Text runs left-to-right ('Vui' first -> 'sử dụng') -> Step 3: Box and text disappear together */}
+      <AnimatePresence>
+        {showAccountBanner && (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.95 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.95, height: 0, marginBottom: 0, borderWidth: 0, paddingTop: 0, paddingBottom: 0 }}
+            transition={{ duration: 0.4 }}
+            className="w-fit max-w-[92vw] mx-auto mb-3 bg-white border-2 border-red-500 rounded-xl px-4 py-1.5 overflow-hidden shadow-xs"
+          >
+            <motion.div
+              initial={{ clipPath: 'inset(0 100% 0 0)' }}
+              animate={{ clipPath: 'inset(0 0% 0 0)' }}
+              transition={{ delay: 0.4, duration: 3.2, ease: 'linear' }}
+              className="whitespace-nowrap text-xs font-bold text-pink-deep text-left"
+            >
+              Vui lòng tạo tài khoản trước khi sử dụng
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Main Interactive Floating Bear logo */}
       <motion.div
@@ -281,7 +310,7 @@ export default function BearHeader({ characters, onSelectCharacter, user }: Bear
               exit={{ opacity: 0 }}
               className="bg-red-500 text-white text-xs font-bold px-3 py-1.5 rounded-full shadow-md animate-pulse flex items-center gap-1.5"
             >
-              <span>😡 ÔI VL!</span>
+              <span>ÔI VL!</span>
             </motion.div>
           ) : rawClickCount > 0 ? (
             <motion.div
@@ -322,7 +351,7 @@ export default function BearHeader({ characters, onSelectCharacter, user }: Bear
       {/* Random Characters Display */}
       {randomChars.length > 0 && (
         <div className="flex flex-col items-center gap-2 mt-2 mb-4 animate-fade-in">
-          <span className="text-[10px] font-bold text-stone-400 uppercase tracking-wider">🧸 Nhân vật đề cử từ gấu bay:</span>
+          <span className="text-[10px] font-bold text-stone-400 uppercase tracking-wider">Đề cử từ Phục Hi Đinh:</span>
           <div className="flex gap-3.5 justify-center flex-wrap">
             {randomChars.map(char => (
               <motion.button 
@@ -332,7 +361,6 @@ export default function BearHeader({ characters, onSelectCharacter, user }: Bear
                 className="bg-white px-3.5 py-2 rounded-2xl text-xs font-bold text-pink-dark hover:bg-pink-light/50 transition-colors cursor-pointer shadow-sm border border-pink-100 flex items-center gap-1"
                 onClick={() => handleCharClick(char)}
               >
-                <span>🎀</span>
                 <span>{char.name}</span>
               </motion.button>
             ))}
@@ -343,15 +371,13 @@ export default function BearHeader({ characters, onSelectCharacter, user }: Bear
 
       {hasNoMatch && (
         <div className="mt-2 mb-4 text-xs font-extrabold text-stone-500 bg-stone-100 px-3 py-1.5 rounded-full inline-block">
-          🧸 Không có nhân vật phù hợp
+          Không có nhân vật phù hợp
         </div>
       )}
 
       {/* Heading details ... */}
       <h1 className="font-display text-4xl md:text-5xl font-bold text-pink-dark tracking-tight drop-shadow-[0_2px_4px_rgba(255,255,255,0.8)] flex items-center justify-center gap-2">
-        <Sparkles className="text-pink-accent animate-pulse" size={24} />
         Phục Hi Đinh
-        <Sparkles className="text-pink-accent animate-pulse" size={24} />
       </h1>
       <p className="font-display text-sm md:text-base text-stone-500 font-medium mt-2 max-w-md mx-auto">
         Fluoxetine

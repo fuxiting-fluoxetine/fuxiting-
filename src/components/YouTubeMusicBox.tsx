@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Volume2, VolumeX, Link as LinkIcon, Play, Trash2, X, Music } from 'lucide-react';
+import { Link as LinkIcon } from 'lucide-react';
 import { playPop, playSuccess, playError } from '../utils/audio';
 
 declare global {
@@ -181,6 +181,7 @@ export default function YouTubeMusicBox() {
     playPop();
     if (!activeVideoId) {
       setErrorMsg(null);
+      setInputUrl(savedUrl);
       setIsOpen(true);
       return;
     }
@@ -263,20 +264,9 @@ export default function YouTubeMusicBox() {
         title={activeVideoId ? (isPlaying ? 'Tạm dừng nhạc YouTube' : 'Phát âm thanh YouTube') : 'Dán link nhạc YouTube'}
       >
         {isPlaying ? (
-          <>
-            <Volume2 size={14} className="animate-bounce" />
-            <span>Hộp Nhạc: Bật</span>
-            <span className="flex gap-0.5 ml-0.5">
-              <span className="w-1 h-2 bg-white animate-pulse"></span>
-              <span className="w-1 h-3 bg-white animate-pulse delay-75"></span>
-              <span className="w-1 h-1.5 bg-white animate-pulse delay-150"></span>
-            </span>
-          </>
+          <span>Hộp Nhạc: Bật</span>
         ) : (
-          <>
-            <VolumeX size={14} />
-            <span>{activeVideoId ? 'Hộp Nhạc: Tắt' : 'Hộp Nhạc YT'}</span>
-          </>
+          <span>Hộp Nhạc: Tắt</span>
         )}
       </motion.button>
 
@@ -297,6 +287,7 @@ export default function YouTubeMusicBox() {
             : 'bg-white border-pink-light text-pink-accent hover:border-pink-medium'
         }`}
         title="Dẫn link nhạc YouTube (chỉ lấy âm thanh)"
+        aria-label="Dẫn link nhạc YouTube"
       >
         <LinkIcon size={13} />
       </motion.button>
@@ -311,8 +302,7 @@ export default function YouTubeMusicBox() {
             className="absolute top-full left-0 mt-2 w-72 sm:w-80 bg-white rounded-2xl border-2 border-pink-medium p-3.5 shadow-xl z-50"
           >
             <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-bold text-pink-dark flex items-center gap-1.5">
-                <Music size={13} className="text-pink-accent" />
+              <span className="text-xs font-bold text-pink-dark">
                 Nhạc YouTube (chỉ âm thanh)
               </span>
               <button
@@ -321,9 +311,9 @@ export default function YouTubeMusicBox() {
                   playPop();
                   setIsOpen(false);
                 }}
-                className="text-stone-400 hover:text-pink-dark cursor-pointer p-0.5"
+                className="text-stone-400 hover:text-pink-dark cursor-pointer px-1 text-xs font-bold"
               >
-                <X size={14} />
+                Đóng
               </button>
             </div>
 
@@ -348,7 +338,6 @@ export default function YouTubeMusicBox() {
                   type="submit"
                   className="flex-1 py-1.5 px-3 bg-pink-dark hover:bg-pink-deep text-white text-xs font-bold rounded-xl flex items-center justify-center gap-1 cursor-pointer transition-colors"
                 >
-                  <Play size={12} />
                   <span>Phát âm thanh</span>
                 </button>
                 {savedUrl && (
@@ -358,7 +347,7 @@ export default function YouTubeMusicBox() {
                     className="py-1.5 px-2.5 bg-stone-100 hover:bg-red-50 text-stone-500 hover:text-red-500 text-xs font-bold rounded-xl flex items-center justify-center cursor-pointer transition-colors"
                     title="Xóa link nhạc"
                   >
-                    <Trash2 size={13} />
+                    Xóa
                   </button>
                 )}
               </div>

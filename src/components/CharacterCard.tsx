@@ -1,8 +1,9 @@
 import React, { useState, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Lock, Unlock, Trash2, Edit2, Check, X, ShieldAlert, Sparkle, ExternalLink } from 'lucide-react';
+import { Copy, Check } from 'lucide-react';
 import { Character } from '../types';
 import { playPop, playUnlock, playError } from '../utils/audio';
+import { buildCharacterShareUrl } from '../utils/characterLink';
 
 interface CharacterCardProps {
   key?: string | number;
@@ -12,9 +13,10 @@ interface CharacterCardProps {
   onEdit: (character: Character) => void;
   onNominate: (id: string) => void;
   onTagClick?: (tag: string) => void;
+  onCopyLink?: (characterName: string) => void;
 }
 
-export default function CharacterCard({ character, isOwner, onDelete, onEdit, onNominate, onTagClick }: CharacterCardProps) {
+export default function CharacterCard({ character, isOwner, onDelete, onEdit, onNominate, onTagClick, onCopyLink }: CharacterCardProps) {
   const [isUnlocked, setIsUnlocked] = useState(false);
   const [passwordInput, setPasswordInput] = useState('');
   const [showPasswordForm, setShowPasswordForm] = useState(false);
@@ -24,6 +26,27 @@ export default function CharacterCard({ character, isOwner, onDelete, onEdit, on
   const storyRef = useRef<HTMLDivElement>(null);
   const [showToast, setShowToast] = useState(false);
   const [imgError, setImgError] = useState(false);
+  const [copiedShareLink, setCopiedShareLink] = useState(false);
+
+  const handleCopyShareLink = async () => {
+    playPop();
+    const shareUrl = buildCharacterShareUrl(character.customLink, character.id);
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+    } catch {
+      const textarea = document.createElement('textarea');
+      textarea.value = shareUrl;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand('copy');
+      document.body.removeChild(textarea);
+    }
+    setCopiedShareLink(true);
+    setTimeout(() => setCopiedShareLink(false), 2000);
+    onCopyLink?.(character.name);
+  };
 
   const handleRecommend = () => {
     playPop();
@@ -81,32 +104,41 @@ export default function CharacterCard({ character, isOwner, onDelete, onEdit, on
         isPrivate ? 'border-amber-100 bg-amber-50/5' : 'hover:border-pink-medium hover:shadow-lg'
       }`}
     >
-      {/* Sparkly corner background effect */}
-      <div className="absolute top-0 right-0 p-1 opacity-10 pointer-events-none text-pink-dark">
-        <Sparkle size={50} />
-      </div>
-
       {/* Badge riêng tư ở góc trên bên trái */}
       <div className="absolute top-5 left-5 bg-white/90 backdrop-blur-sm border border-pink-light rounded-full px-3 py-1 text-[10px] font-bold text-stone-500 flex items-center gap-1.5 z-20 shadow-sm">
-        {isPrivate ? '🔑 Riêng tư' : '🌸 Công khai'}
+        {isPrivate ? 'Riêng tư' : 'Công khai'}
       </div>
 
-      {/* Icon ổ khóa hồng góc trên bên phải */}
-      {isPrivate && (
+      {/* Nút sao chép liên kết nhân vật và nút khóa ở góc trên bên phải */}
+      <div className="absolute top-5 right-5 flex items-center gap-1.5 z-20">
         <motion.button
           whileHover={{ scale: 1.05 }}
           whileTap={{ scale: 0.95 }}
-          onClick={handleLockClick}
-          className={`absolute top-5 right-5 w-9 h-9 rounded-full flex items-center justify-center transition-all cursor-pointer z-20 shadow-md ${
-            isUnlocked || isOwner
-              ? 'bg-emerald-400 text-white'
-              : 'bg-pink-medium text-white hover:bg-pink-dark'
-          }`}
-          title={isUnlocked ? 'Đã mở khóa. Nhấp để khóa lại.' : 'Nhấp để nhập mật khẩu mở khóa'}
+          type="button"
+          onClick={handleCopyShareLink}
+          className="p-1.5 rounded-full bg-white/95 hover:bg-pink-light text-pink-dark border border-pink-light hover:border-pink-medium flex items-center justify-center transition-all cursor-pointer shadow-sm"
+          title="Sao chép liên kết nhân vật"
+          aria-label="Sao chép liên kết nhân vật"
         >
-          {isUnlocked || isOwner ? <Unlock size={16} /> : <Lock size={16} />}
+          {copiedShareLink ? <Check size={14} className="text-emerald-600" /> : <Copy size={14} />}
         </motion.button>
-      )}
+
+        {isPrivate && (
+          <motion.button
+            whileHover={{ scale: 1.05 }}
+            whileTap={{ scale: 0.95 }}
+            onClick={handleLockClick}
+            className={`px-3 py-1 rounded-full flex items-center justify-center text-[10px] font-bold transition-all cursor-pointer shadow-md ${
+              isUnlocked || isOwner
+                ? 'bg-emerald-400 text-white'
+                : 'bg-pink-medium text-white hover:bg-pink-dark'
+            }`}
+            title={isUnlocked ? 'Đã mở khóa. Nhấp để khóa lại.' : 'Nhấp để nhập mật khẩu mở khóa'}
+          >
+            {isUnlocked || isOwner ? 'Đã mở' : 'Khóa'}
+          </motion.button>
+        )}
+      </div>
 
       <div className="flex flex-col gap-3">
         {/* Character Portrait Box */}
@@ -132,7 +164,7 @@ export default function CharacterCard({ character, isOwner, onDelete, onEdit, on
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
               >
-                <span className="text-6xl">{character.emoji || '🧸'}</span>
+                <span className="text-xs font-bold text-pink-dark/60">Chưa có ảnh</span>
               </motion.div>
             )}
           </AnimatePresence>
@@ -164,17 +196,17 @@ export default function CharacterCard({ character, isOwner, onDelete, onEdit, on
               
               {character.isTrending && (
                 <span className="bg-amber-50 text-amber-700 px-2 py-0.5 rounded-md text-[11px] font-bold border border-amber-200 shadow-2xs flex items-center gap-0.5">
-                  Xu hướng 🔥
+                  Xu hướng
                 </span>
               )}
               {character.isRecommended && (
                 <span className="bg-rose-50 text-rose-700 px-2 py-0.5 rounded-md text-[11px] font-bold border border-rose-200 shadow-2xs flex items-center gap-0.5">
-                  Đề cử 👍
+                  Đề cử
                 </span>
               )}
               {character.isNew && (
                 <span className="bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded-md text-[11px] font-bold border border-emerald-200 shadow-2xs flex items-center gap-0.5">
-                  Mới đăng tải 🌟
+                  Mới đăng tải
                 </span>
               )}
 
@@ -242,7 +274,7 @@ export default function CharacterCard({ character, isOwner, onDelete, onEdit, on
                         }}
                         className="text-pink-accent font-bold hover:underline cursor-pointer flex items-center gap-1"
                       >
-                        Cuộn lên đầu truyện ⬆️
+                        Cuộn lên đầu truyện
                       </button>
                     </div>
                   </div>
@@ -297,9 +329,9 @@ export default function CharacterCard({ character, isOwner, onDelete, onEdit, on
                     />
                     <button
                       type="submit"
-                      className="bg-pink-dark text-white hover:bg-pink-deep px-2.5 rounded-xl cursor-pointer transition-colors"
+                      className="bg-pink-dark text-white hover:bg-pink-deep px-2.5 py-1.5 text-xs font-bold rounded-xl cursor-pointer transition-colors"
                     >
-                      <Check size={14} />
+                      OK
                     </button>
                     <button
                       type="button"
@@ -307,12 +339,12 @@ export default function CharacterCard({ character, isOwner, onDelete, onEdit, on
                         playPop();
                         setShowPasswordForm(false);
                       }}
-                      className="bg-stone-100 text-stone-500 hover:bg-stone-200 px-2 rounded-xl cursor-pointer transition-colors"
+                      className="bg-stone-100 text-stone-500 hover:bg-stone-200 px-2.5 py-1.5 text-xs font-bold rounded-xl cursor-pointer transition-colors"
                     >
-                      <X size={14} />
+                      Hủy
                     </button>
                   </div>
-                  {shakeError && <span className="text-[10px] text-pink-deep font-bold text-center">Sai mật khẩu rồi bạn ơi! 🥺</span>}
+                  {shakeError && <span className="text-[10px] text-pink-deep font-bold text-center">Sai mật khẩu rồi bạn ơi!</span>}
                 </motion.form>
               ) : (
                 (character.linkUrl || character.creatorUrl) ? (
@@ -331,7 +363,6 @@ export default function CharacterCard({ character, isOwner, onDelete, onEdit, on
                         }}
                         className="w-full inline-flex items-center justify-center gap-1.5 bg-pink-medium hover:bg-pink-dark text-white text-xs font-bold py-2 px-3 rounded-xl cursor-pointer transition-all shadow-xs hover:shadow-sm"
                       >
-                        <Lock size={12} />
                         <span>Mở khóa liên kết</span>
                       </button>
                     ) : (
@@ -365,14 +396,13 @@ export default function CharacterCard({ character, isOwner, onDelete, onEdit, on
               )}
             </AnimatePresence>
 
-            {/* Heart/Recommendation Button for visitors */}
+            {/* Recommendation Button for visitors */}
             {!isOwner && (
               <button
                 type="button"
                 onClick={handleRecommend}
-                className="flex flex-col items-center justify-center gap-0.5 text-[10px] text-pink-accent font-bold hover:text-pink-deep mt-2 transition-colors relative"
+                className="mt-2 w-full py-1.5 px-3 rounded-xl border border-pink-light bg-pink-light/20 hover:bg-pink-light/40 text-xs text-pink-accent font-bold hover:text-pink-deep transition-colors cursor-pointer relative"
               >
-                <svg className="w-5 h-5 fill-pink-accent" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
                 <span>Đề cử: {character.nominations || 0}</span>
               </button>
             )}
@@ -412,22 +442,22 @@ export default function CharacterCard({ character, isOwner, onDelete, onEdit, on
                   exit={{ opacity: 0, scale: 0.8 }}
                   className="flex items-center gap-1 bg-red-50 p-1 rounded-xl border border-red-200"
                 >
-                  <span className="text-[9px] text-red-600 font-bold px-1 flex items-center gap-1">
-                    <ShieldAlert size={9} /> Xóa?
+                  <span className="text-[10px] text-red-600 font-bold px-1">
+                    Xóa?
                   </span>
                   <button
                     onClick={confirmDelete}
-                    className="bg-red-500 text-white p-1 rounded-lg hover:bg-red-600 cursor-pointer transition-colors"
+                    className="bg-red-500 text-white px-2 py-0.5 text-[10px] font-bold rounded-lg hover:bg-red-600 cursor-pointer transition-colors"
                     title="Xác nhận xóa"
                   >
-                    <Check size={11} />
+                    Xóa
                   </button>
                   <button
                     onClick={cancelDelete}
-                    className="bg-stone-100 text-stone-500 p-1 rounded-lg hover:bg-stone-200 cursor-pointer transition-colors"
+                    className="bg-stone-100 text-stone-500 px-2 py-0.5 text-[10px] font-bold rounded-lg hover:bg-stone-200 cursor-pointer transition-colors"
                     title="Hủy"
                   >
-                    <X size={11} />
+                    Hủy
                   </button>
                 </motion.div>
               ) : (
@@ -438,18 +468,18 @@ export default function CharacterCard({ character, isOwner, onDelete, onEdit, on
                       playPop();
                       onEdit(character);
                     }}
-                    className="bg-amber-100 hover:bg-amber-200 text-amber-600 p-1.5 rounded-xl cursor-pointer transition-colors"
+                    className="bg-amber-100 hover:bg-amber-200 text-amber-700 px-2.5 py-1 text-[11px] font-bold rounded-xl cursor-pointer transition-colors"
                     title="Sửa nhân vật"
                   >
-                    <Edit2 size={12} />
+                    Sửa
                   </button>
                   {/* Delete Character */}
                   <button
                     onClick={startDelete}
-                    className="bg-pink-light hover:bg-red-50 text-pink-dark hover:text-red-500 p-1.5 rounded-xl cursor-pointer transition-colors"
+                    className="bg-pink-light hover:bg-red-50 text-pink-dark hover:text-red-500 px-2.5 py-1 text-[11px] font-bold rounded-xl cursor-pointer transition-colors"
                     title="Xóa nhân vật"
                   >
-                    <Trash2 size={12} />
+                    Xóa
                   </button>
                 </motion.div>
               )}

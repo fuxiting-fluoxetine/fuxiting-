@@ -1,11 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { 
-  Plus, Search, Heart, Sparkles, 
-  ShieldCheck, LogOut, 
-  Share2, Key, Coffee, User as UserIcon,
-  ArrowUp
-} from 'lucide-react';
 
 import { Character, CharacterCategory } from './types';
 import { fetchCharacters, saveCharacter, updateCharacter, deleteCharacter } from './utils/api';
@@ -102,24 +96,20 @@ export default function App() {
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingCharacter, setEditingCharacter] = useState<Character | null>(null);
 
-  // --- Scroll to Top State ---
-  const [showScrollTop, setShowScrollTop] = useState(false);
+  // --- Shared Character Link State (?char=...) ---
+  const [sharedCharParam, setSharedCharParam] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    return new URLSearchParams(window.location.search).get('char');
+  });
 
-  useEffect(() => {
-    const handleScroll = () => {
-      if (window.scrollY > 300) {
-        setShowScrollTop(true);
-      } else {
-        setShowScrollTop(false);
-      }
-    };
-    window.addEventListener('scroll', handleScroll);
-    return () => window.removeEventListener('scroll', handleScroll);
-  }, []);
-
-  const scrollToTop = () => {
+  const clearSharedCharParam = () => {
     playPop();
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setSharedCharParam(null);
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('char');
+      window.history.replaceState({}, '', url.pathname + url.search);
+    }
   };
 
   // --- Sync Guest Nominations from localStorage to Firestore ---
@@ -149,7 +139,7 @@ export default function App() {
           }
           
           localStorage.removeItem('guest_nominations');
-          showToast('💕 Đã đồng bộ lượt đề cử của bạn vào tài khoản!');
+          showToast('Đã đồng bộ lượt đề cử của bạn vào tài khoản!');
         }
       }
     } catch (error) {
@@ -181,7 +171,7 @@ export default function App() {
       setAdminPasswordInput('');
       setAdminLoginError(false);
       playUnlock();
-      showToast('🔑 Chào mừng Chủ sở hữu quay trở lại!');
+      showToast('Chào mừng Chủ sở hữu quay trở lại!');
     } else {
       setAdminLoginError(true);
       playError();
@@ -193,7 +183,7 @@ export default function App() {
     playPop();
     setIsOwner(false);
     safeRemoveItem('pink_bear_owner_session');
-    showToast('🔒 Đã thoát chế độ Chủ sở hữu.');
+    showToast('Đã thoát chế độ Chủ sở hữu.');
   };
 
   // --- "+" Button click (Prompts for owner password if not logged in) ---
@@ -204,7 +194,7 @@ export default function App() {
       setShowAddModal(true);
     } else {
       setShowAdminLogin(true);
-      showToast('🔒 Hãy xác nhận Chủ sở hữu để đăng tải!');
+      showToast('Hãy xác nhận Chủ sở hữu để đăng tải!');
     }
   };
 
@@ -226,7 +216,7 @@ export default function App() {
         DEFAULT_CHARACTERS.forEach(char => charMap.set(char.id, char));
         cleanedChars.forEach(char => charMap.set(char.id, char));
         setCharacters(Array.from(charMap.values()));
-        showToast('✏️ Cập nhật thông tin bé thành công!');
+        showToast('Cập nhật thông tin bé thành công!');
       } else {
         // Create mode
         await saveCharacter(characterData);
@@ -242,11 +232,11 @@ export default function App() {
         DEFAULT_CHARACTERS.forEach(char => charMap.set(char.id, char));
         cleanedChars.forEach(char => charMap.set(char.id, char));
         setCharacters(Array.from(charMap.values()));
-        showToast('✨ Đã đón bé mới về vương quốc!');
+        showToast('Đã đón bé mới về vương quốc!');
       }
     } catch (error) {
       console.error('Failed to save character', error);
-      showToast('❌ Lỗi khi lưu bé!');
+      showToast('Lỗi khi lưu bé!');
     }
     setEditingCharacter(null);
   };
@@ -262,10 +252,10 @@ export default function App() {
     try {
       await deleteCharacter(id);
       setCharacters(prev => prev.filter(c => c.id !== id));
-      showToast('🗑️ Đã tiễn bé về đảo mây hồng.');
+      showToast('Đã tiễn bé về đảo mây hồng.');
     } catch (error) {
       console.error('Failed to delete character', error);
-      showToast('❌ Lỗi khi xóa bé!');
+      showToast('Lỗi khi xóa bé!');
     }
   };
 
@@ -288,7 +278,7 @@ export default function App() {
         });
 
         if (todayNominationsForChar.length >= 2) {
-          showToast('💕 Bạn đã hết lượt đề cử cho bé này trong hôm nay (Tối đa 2 lần)!');
+          showToast('Bạn đã hết lượt đề cử cho bé này trong hôm nay (Tối đa 2 lần)!');
           return;
         }
 
@@ -313,11 +303,11 @@ export default function App() {
           )
         );
 
-        showToast('💕 Cảm ơn bạn đã đề cử! Hãy đăng ký nick name để lưu lượt tim nhé!');
+        showToast('Cảm ơn bạn đã đề cử! Hãy đăng ký nick name để lưu lượt tim nhé!');
         setShowRegisterModal(true);
       } catch (error) {
         console.error('Error in guest nomination', error);
-        showToast('❌ Lỗi khi đề cử!');
+        showToast('Lỗi khi đề cử!');
       }
       return;
     }
@@ -345,7 +335,7 @@ export default function App() {
       const totalTodayCount = Math.max(snapshot.size, todayUserNomsForChar.length);
 
       if (totalTodayCount >= 2) {
-        showToast('💕 Bạn đã hết lượt đề cử cho bé này trong hôm nay (Tối đa 2 lần)!');
+        showToast('Bạn đã hết lượt đề cử cho bé này trong hôm nay (Tối đa 2 lần)!');
         return;
       }
 
@@ -375,10 +365,10 @@ export default function App() {
         )
       );
       
-      showToast('💕 Cảm ơn bạn đã đề cử!');
+      showToast('Cảm ơn bạn đã đề cử!');
     } catch (error) {
       console.error('Error nominating', error);
-      showToast('❌ Lỗi khi đề cử!');
+      showToast('Lỗi khi đề cử!');
     }
   };
 
@@ -386,7 +376,7 @@ export default function App() {
   const handleCopyLink = () => {
     playPop();
     navigator.clipboard.writeText(window.location.href);
-    showToast('🔗 Đã sao chép liên kết thế giới gấu hồng!');
+    showToast('Đã sao chép liên kết thế giới gấu hồng!');
   };
 
   const hasCategory = (char: Character, cat: CharacterCategory) => {
@@ -401,6 +391,10 @@ export default function App() {
 
   // --- Filtered and Sorted Characters ---
   const filteredCharacters = characters.filter(char => {
+    if (sharedCharParam) {
+      return char.id === sharedCharParam || char.customLink === sharedCharParam;
+    }
+
     // Search match across multiple fields
     const tagsString = Array.isArray(char.tags) ? char.tags.join(' ') : '';
     const categoriesString = Array.isArray(char.categories) ? char.categories.join(' ') : '';
@@ -409,6 +403,7 @@ export default function App() {
       (char.desc || '') + ' ' + 
       (char.topic || '') + ' ' + 
       (char.fullContent || '') + ' ' +
+      (char.customLink || '') + ' ' +
       tagsString + ' ' +
       categoriesString
     ).toLowerCase();
@@ -481,7 +476,6 @@ export default function App() {
             exit={{ opacity: 0, y: -20, scale: 0.9 }}
             className="fixed top-6 left-1/2 -translate-x-1/2 z-50 bg-white/95 border-3 border-pink-medium text-pink-dark px-6 py-3 rounded-full shadow-xl font-bold text-xs flex items-center gap-2"
           >
-            <Sparkles size={14} className="text-pink-accent animate-spin" />
             {toastMessage}
           </motion.div>
         )}
@@ -497,10 +491,9 @@ export default function App() {
           {/* Google Auth Button */}
           {user ? (
             <div className="flex items-center gap-2 bg-pink-light/30 px-3 py-1.5 rounded-full text-xs font-bold text-pink-dark">
-              <UserIcon size={14} />
               <span>{user.displayName || 'User'}</span>
-              <button onClick={logOut} className="hover:text-red-500 cursor-pointer" title="Đăng xuất">
-                <LogOut size={12} />
+              <button onClick={logOut} className="hover:text-red-500 cursor-pointer underline" title="Đăng xuất">
+                Thoát
               </button>
             </div>
           ) : (
@@ -519,10 +512,10 @@ export default function App() {
             whileHover={{ scale: 1.05 }}
             whileTap={{ scale: 0.95 }}
             onClick={handleCopyLink}
-            className="p-2 bg-white hover:bg-pink-light text-pink-dark border-2 border-pink-light hover:border-pink-medium rounded-full cursor-pointer transition-colors shadow-xs"
+            className="px-3 py-1.5 bg-white hover:bg-pink-light text-pink-dark border-2 border-pink-light hover:border-pink-medium rounded-full cursor-pointer transition-colors shadow-xs text-xs font-bold"
             title="Chia sẻ liên kết thế giới gấu"
           >
-            <Share2 size={16} />
+            Chia sẻ
           </motion.button>
 
           {/* Owner Session status indicator */}
@@ -533,16 +526,15 @@ export default function App() {
                 initial={{ opacity: 0, scale: 0.9 }}
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0, scale: 0.9 }}
-                className="flex items-center gap-1.5 bg-emerald-50 border-2 border-emerald-300 text-emerald-600 px-3.5 py-1.5 rounded-full text-xs font-bold shadow-xs"
+                className="flex items-center gap-2 bg-emerald-50 border-2 border-emerald-300 text-emerald-600 px-3.5 py-1.5 rounded-full text-xs font-bold shadow-xs"
               >
-                <ShieldCheck size={14} />
-                <span className="hidden sm:inline">Chủ sở hữu</span>
+                <span>Chủ sở hữu</span>
                 <button
                   onClick={handleAdminLogout}
-                  className="ml-1 p-0.5 hover:bg-emerald-100 rounded text-emerald-700 cursor-pointer"
+                  className="px-1.5 py-0.5 hover:bg-emerald-100 rounded text-emerald-700 cursor-pointer underline"
                   title="Thoát chế độ Chủ sở hữu"
                 >
-                  <LogOut size={12} />
+                  Thoát
                 </button>
               </motion.div>
             ) : (
@@ -558,7 +550,6 @@ export default function App() {
                 }}
                 className="flex items-center gap-1.5 bg-white border-2 border-pink-light hover:border-pink-medium text-stone-500 px-3.5 py-1.5 rounded-full text-xs font-bold cursor-pointer transition-all shadow-xs"
               >
-                <Key size={14} className="text-stone-400" />
                 <span>Xác nhận Chủ sở hữu</span>
               </motion.button>
             )}
@@ -587,7 +578,7 @@ export default function App() {
               }`}
             >
               <h3 className="font-display text-lg font-bold text-pink-dark flex items-center justify-center gap-1.5 mb-2">
-                <UserIcon size={18} /> Đăng Ký Tài Khoản
+                Đăng Ký Tài Khoản
               </h3>
               <p className="text-xs text-stone-400 font-medium mb-4">
                 Nhập nick name và mật khẩu để tham gia vương quốc nhé!<br/>
@@ -598,7 +589,7 @@ export default function App() {
                 setRegisterErrorMessage(null);
 
                 if (!registerNickname.trim() || !registerPassword.trim()) {
-                  setRegisterErrorMessage('❌ Nick name và mật khẩu không được bỏ trống!');
+                  setRegisterErrorMessage('Nick name và mật khẩu không được bỏ trống!');
                   setRegisterError(true);
                   setTimeout(() => setRegisterError(false), 800);
                   return;
@@ -606,7 +597,7 @@ export default function App() {
                 
                 // Validate password length (min 6 characters)
                 if (registerPassword.length < 6) {
-                  setRegisterErrorMessage('❌ Mật khẩu phải dài tối thiểu 6 ký tự!');
+                  setRegisterErrorMessage('Mật khẩu phải dài tối thiểu 6 ký tự!');
                   setRegisterError(true);
                   setTimeout(() => setRegisterError(false), 800);
                   return;
@@ -624,13 +615,13 @@ export default function App() {
                   setShowRegisterModal(false);
                   setRegisterNickname('');
                   setRegisterPassword('');
-                  showToast(`🎉 Chào mừng ${formattedNickname}!`);
+                  showToast(`Chào mừng ${formattedNickname}!`);
                   playSuccess();
                 } catch (error) {
                   console.error(error);
                   setRegisterError(true);
                   setTimeout(() => setRegisterError(false), 800);
-                  setRegisterErrorMessage('❌ Đăng ký thất bại, vui lòng thử lại nhé!');
+                  setRegisterErrorMessage('Đăng ký thất bại, vui lòng thử lại nhé!');
                   playError();
                 }
               }} className="space-y-3">
@@ -711,7 +702,7 @@ export default function App() {
               }`}
             >
               <h3 className="font-display text-lg font-bold text-pink-dark flex items-center justify-center gap-1.5 mb-2">
-                <Key size={18} /> Xác Minh Chủ Sở Hữu
+                Xác Minh Chủ Sở Hữu
               </h3>
               <p className="text-xs text-stone-400 font-medium mb-4">
                 Nhập mật khẩu Admin để truy cập quyền thêm, sửa, xóa nhân vật.<br/>
@@ -761,13 +752,12 @@ export default function App() {
           <div className="flex flex-col lg:flex-row gap-4 justify-between items-center">
             {/* Search bar */}
             <div className="relative w-full lg:max-w-md">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-pink-accent" size={16} />
               <input
                 type="text"
                 placeholder="Tìm kiếm nhân vật..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-10 pr-4 py-2.5 border-2 border-pink-light rounded-full text-xs font-semibold text-stone-600 bg-pink-light/5 outline-none focus:border-pink-medium focus:bg-white transition-all"
+                className="w-full px-4 py-2.5 border-2 border-pink-light rounded-full text-xs font-semibold text-stone-600 bg-pink-light/5 outline-none focus:border-pink-medium focus:bg-white transition-all"
               />
             </div>
 
@@ -850,6 +840,20 @@ export default function App() {
 
       {/* Grid of Characters */}
       <main className="w-full max-w-4xl mx-auto px-4 z-10 relative">
+        {sharedCharParam && (
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-2 bg-white/95 border-2 border-pink-medium rounded-2xl px-4 py-2.5 shadow-xs">
+            <span className="text-xs font-bold text-pink-dark">
+              Đang hiển thị nhân vật từ liên kết được chia sẻ
+            </span>
+            <button
+              type="button"
+              onClick={clearSharedCharParam}
+              className="px-3 py-1 bg-pink-light hover:bg-pink-medium text-pink-dark hover:text-white rounded-full text-xs font-bold transition-colors cursor-pointer"
+            >
+              Xem tất cả nhân vật
+            </button>
+          </div>
+        )}
         <AnimatePresence mode="popLayout">
           {sortedCharacters.length === 0 ? (
             <motion.div
@@ -858,7 +862,6 @@ export default function App() {
               exit={{ opacity: 0, scale: 0.95 }}
               className="bg-white/80 backdrop-blur-xs rounded-[32px] border-3 border-dashed border-pink-medium p-12 text-center"
             >
-              <span className="text-5xl select-none block mb-3">🧸</span>
               <h3 className="font-display text-lg font-bold text-pink-dark">Chưa có chú gấu hồng nào phù hợp!</h3>
               <p className="text-xs text-stone-400 mt-1 max-w-xs mx-auto">
                 Hãy thử đổi từ khóa tìm kiếm hoặc nhấn vào nút dấu cộng phía dưới để đăng tải thêm nhé!
@@ -877,6 +880,7 @@ export default function App() {
                   onEdit={handleEditRequest}
                   onNominate={handleNominate}
                   onTagClick={(tag) => setSearchQuery(tag)}
+                  onCopyLink={(charName) => showToast(`Đã sao chép liên kết nhân vật ${charName}!`)}
                 />
               ))}
             </motion.div>
@@ -885,13 +889,18 @@ export default function App() {
       </main>
 
       {/* Footer disclaimer and credit */}
-      <footer className="w-full max-w-4xl mx-auto px-4 text-center mt-16 text-stone-400 text-xs font-semibold">
-        <div className="flex justify-center items-center gap-2 mb-2">
-          <Heart size={12} className="text-pink-accent fill-current animate-pulse" />
-          <span>Thế Giới Gấu Hồng Pastel &copy; {new Date().getFullYear()}</span>
-        </div>
-        <p className="text-[10px] opacity-80 flex items-center justify-center gap-1">
-          <Coffee size={10} /> Được thiết kế dành cho những tâm hồn mơ mộng và đáng yêu.
+      <footer className="w-full max-w-4xl mx-auto px-4 text-center mt-16 text-stone-500 text-xs font-semibold leading-relaxed">
+        <p>
+          Chúc các bạn có trải nghiệm vui vẻ khi ở nhà mình. Nếu muốn phản hồi, vui lòng liên hệ qua fanpage &ldquo;
+          <a
+            href="https://www.facebook.com/share/1AGhvo4WtK/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-blue-600 hover:text-blue-700 underline font-bold transition-colors"
+          >
+            Phục Hi Đinh – Fluoxetine
+          </a>
+          &rdquo;
         </p>
       </footer>
 
@@ -906,25 +915,6 @@ export default function App() {
         editingCharacter={editingCharacter}
       />
 
-      {/* Floating Scroll to Top Button */}
-      <AnimatePresence>
-        {showScrollTop && (
-          <motion.button
-            initial={{ opacity: 0, scale: 0.8, y: 10 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.8, y: 10 }}
-            whileHover={{ scale: 1.1 }}
-            whileTap={{ scale: 0.9 }}
-            onClick={scrollToTop}
-            className="fixed bottom-24 right-8 w-14 h-14 bg-pink-accent hover:bg-pink-dark text-white rounded-full flex flex-col items-center justify-center cursor-pointer shadow-lg shadow-pink-accent/30 z-40 transition-all border-3 border-pink-light"
-            title="Cuộn về đầu trang"
-          >
-            <ArrowUp size={22} className="mb-0.5" />
-            <span className="text-[8px] font-bold uppercase tracking-wider leading-none">Lên</span>
-          </motion.button>
-        )}
-      </AnimatePresence>
-
       {/* Floating Add Button (+) */}
       <motion.button
         whileHover={{ scale: 1.1 }}
@@ -933,7 +923,7 @@ export default function App() {
         className="fixed bottom-8 right-8 w-14 h-14 bg-pink-dark hover:bg-pink-deep text-white rounded-full flex items-center justify-center cursor-pointer shadow-lg shadow-pink-dark/30 z-40 transition-all border-3 border-pink-light"
         title="Chỉ dành cho Chủ sở hữu để đăng tải"
       >
-        <Plus size={28} />
+        <span className="text-2xl font-bold leading-none">+</span>
       </motion.button>
     </div>
   );
