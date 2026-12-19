@@ -333,7 +333,7 @@ export default function CharacterCard({ character, isOwner, onDelete, onEdit, on
                   {shakeError && <span className="text-[10px] text-pink-deep font-bold text-center">Sai mật khẩu rồi bạn ơi! 🥺</span>}
                 </motion.form>
               ) : (
-                character.linkUrl && (
+                (character.linkUrl || character.creatorUrl) ? (
                   <motion.div
                     key="link-button"
                     initial={{ opacity: 0 }}
@@ -354,16 +354,18 @@ export default function CharacterCard({ character, isOwner, onDelete, onEdit, on
                       </button>
                     ) : (
                       <div className="flex flex-col gap-2">
-                        <button
-                          type="button"
-                          onClick={handleGGAILink}
-                          className="w-full inline-flex items-center justify-center gap-1.5 bg-pink-light border-2 border-pink-medium text-pink-dark hover:bg-pink-medium hover:text-white text-xs font-bold py-2.5 px-3 rounded-xl cursor-pointer transition-all shadow-xs hover:shadow-sm"
-                        >
-                          <span>GGAI studio</span>
-                        </button>
+                        {character.linkUrl && (
+                          <button
+                            type="button"
+                            onClick={handleGGAILink}
+                            className="w-full inline-flex items-center justify-center gap-1.5 bg-pink-light border-2 border-pink-medium text-pink-dark hover:bg-pink-medium hover:text-white text-xs font-bold py-2.5 px-3 rounded-xl cursor-pointer transition-all shadow-xs hover:shadow-sm"
+                          >
+                            <span>GGAI studio</span>
+                          </button>
+                        )}
                         {(character.creatorUrl || "https://www.facebook.com/lynz.kawaii") && (
                           <a
-                            href={character.creatorUrl || "https://www.facebook.com/lynz.kawaii"}
+                            href={(character.creatorUrl || "https://www.facebook.com/lynz.kawaii").startsWith('http') ? (character.creatorUrl || "https://www.facebook.com/lynz.kawaii") : `https://${character.creatorUrl || "https://www.facebook.com/lynz.kawaii"}`}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="w-full inline-flex items-center justify-center gap-1.5 bg-pink-light border-2 border-pink-medium text-pink-dark hover:bg-pink-medium hover:text-white text-xs font-bold py-2.5 px-3 rounded-xl cursor-pointer transition-all shadow-xs hover:shadow-sm"
@@ -375,7 +377,7 @@ export default function CharacterCard({ character, isOwner, onDelete, onEdit, on
                       </div>
                     )}
                   </motion.div>
-                )
+                ) : null
               )}
             </AnimatePresence>
 

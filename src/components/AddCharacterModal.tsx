@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { X, Sparkles, Lock, Upload, Trash2, Tag, FileText, Link, Check, Smile } from 'lucide-react';
 import { Character } from '../types';
 import { playPop, playSuccess } from '../utils/audio';
+import { getGoogleDriveDirectLink } from '../utils/drive';
 
 interface AddCharacterModalProps {
   isOpen: boolean;
@@ -23,6 +24,7 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
   const [shortDesc, setShortDesc] = useState('');
   const [fullContent, setFullContent] = useState('');
   const [linkUrl, setLinkUrl] = useState('');
+  const [creatorUrl, setCreatorUrl] = useState('');
   const [privacy, setPrivacy] = useState<'public' | 'private'>('public');
   const [password, setPassword] = useState('');
   const [isTrending, setIsTrending] = useState(false);
@@ -53,6 +55,7 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
       setShortDesc(editingCharacter.shortDesc || '');
       setFullContent(editingCharacter.fullContent || editingCharacter.desc || '');
       setLinkUrl(editingCharacter.linkUrl || '');
+      setCreatorUrl(editingCharacter.creatorUrl || '');
       setPrivacy(editingCharacter.privacy);
       setPassword(editingCharacter.password || '');
       setIsTrending(editingCharacter.isTrending || false);
@@ -67,6 +70,7 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
       setShortDesc('');
       setFullContent('');
       setLinkUrl('');
+      setCreatorUrl('');
       setPrivacy('public');
       setPassword('');
       setIsTrending(false);
@@ -166,6 +170,7 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
       fullContent: fullContent.trim() || undefined,
       imageUrl: imageUrl.trim() || undefined,
       linkUrl: linkUrl.trim() || undefined,
+      creatorUrl: creatorUrl.trim() || undefined,
       privacy,
       password: privacy === 'private' ? password : '',
       isTrending,
@@ -288,17 +293,27 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
             <div>
               <label className="block text-xs font-bold text-stone-500 mb-1.5 uppercase tracking-wide flex items-center gap-1.5">
                 <Upload size={13} className="text-pink-accent" />
-                Ảnh đại diện (Tải lên hoặc dán URL)
+                Ảnh đại diện (Kết nối Google Drive / Tải lên / Dán URL)
               </label>
               
               <div className="space-y-3">
                 <input
                   type="text"
-                  placeholder="Hoặc dán URL ảnh tại đây..."
+                  placeholder="Dán liên kết Google Drive hoặc URL ảnh tại đây..."
                   value={imageUrl}
-                  onChange={(e) => setImageUrl(e.target.value)}
+                  onChange={(e) => {
+                    const parsedUrl = getGoogleDriveDirectLink(e.target.value);
+                    setImageUrl(parsedUrl);
+                  }}
                   className="w-full px-4 py-2.5 border-2 border-pink-light rounded-xl outline-none focus:border-pink-medium transition-colors text-sm font-medium text-stone-700 bg-pink-light/10"
                 />
+
+                {imageUrl.includes('googleusercontent.com') && (
+                  <div className="text-[10px] text-emerald-600 font-bold bg-emerald-50 border border-emerald-200 rounded-lg p-2.5 flex items-center gap-1.5">
+                    <Check size={12} className="text-emerald-500 shrink-0" />
+                    <span>🔗 Đã kết nối với Google Drive thành công! Ảnh hiển thị ở độ phân giải gốc cao nhất (không giới hạn).</span>
+                  </div>
+                )}
 
                 <input
                   type="file"
@@ -338,7 +353,7 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
                       </div>
                       <div>
                         <p className="text-xs font-bold text-pink-dark">Nhấp để tải ảnh lên</p>
-                        <p className="text-[10px] text-stone-400 mt-0.5">Hỗ trợ chụp trực tiếp từ camera hoặc thư viện ảnh</p>
+                        <p className="text-[10px] text-stone-400 mt-0.5">Hoặc dùng liên kết Google Drive ở trên để giữ nguyên độ phân giải cực cao 🌸</p>
                       </div>
                     </>
                   )}
@@ -403,6 +418,21 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
                 placeholder="shopee.vn/san-pham-gau-bong..."
                 value={linkUrl}
                 onChange={(e) => setLinkUrl(e.target.value)}
+                className="w-full px-4 py-2.5 border-2 border-pink-light rounded-xl outline-none focus:border-pink-medium transition-colors text-xs font-medium text-stone-700 bg-pink-light/10"
+              />
+            </div>
+
+            {/* Facebook Creator Link */}
+            <div>
+              <label className="block text-xs font-bold text-stone-500 mb-1.5 uppercase tracking-wide flex items-center gap-1">
+                <span className="text-pink-accent font-extrabold text-sm select-none">f</span>
+                Facebook creator (Khung dẫn link Facebook người tạo)
+              </label>
+              <input
+                type="text"
+                placeholder="https://www.facebook.com/trang-ca-nhan-cua-ban..."
+                value={creatorUrl}
+                onChange={(e) => setCreatorUrl(e.target.value)}
                 className="w-full px-4 py-2.5 border-2 border-pink-light rounded-xl outline-none focus:border-pink-medium transition-colors text-xs font-medium text-stone-700 bg-pink-light/10"
               />
             </div>

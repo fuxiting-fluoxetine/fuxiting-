@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 
 import { Character } from './types';
-import { fetchCharacters, saveCharacter } from './utils/api';
+import { fetchCharacters, saveCharacter, updateCharacter, deleteCharacter } from './utils/api';
 import BearHeader from './components/BearHeader';
 import CharacterCard from './components/CharacterCard';
 import AddCharacterModal from './components/AddCharacterModal';
@@ -21,56 +21,7 @@ import { db } from './firebase';
 import { collection, addDoc, query, where, getDocs, Timestamp, doc, updateDoc, setDoc, increment } from 'firebase/firestore';
 
 // Default cute characters with rich attributes
-const DEFAULT_CHARACTERS: Character[] = [
-  { 
-    id: '7', 
-    name: 'Flynn', 
-    emoji: '🚬', 
-    topic: 'Thế giới ngầm',
-    tags: ['#thếgiớingầm', '#toxicrelationship', '#user_phó_thủ_lĩnh_ngông_cuồng', '#char_thủ_lĩnh_chuyên_chống_lưng_cho_user', '#F4tộiđồ'],
-    imageUrl: '/flynn.jpg',
-    desc: 'Mùi rỉ sét trộn lẫn với hương thuốc lá rẻ tiền luôn là thứ đặc sản không đổi tại Cleffin. Trong căn phòng ngập tràn ánh sáng tù mù từ chiếc đèn tuýp sắp hỏng, bầu không khí đặc quánh đến nghẹt thở.',
-    fullContent: 'Mùi rỉ sét trộn lẫn với hương thuốc lá rẻ tiền luôn là thứ đặc sản không đổi tại Cleffin. Trong căn phòng ngập tràn ánh sáng tù mù từ chiếc đèn tuýp sắp hỏng, bầu không khí đặc quánh đến nghẹt thở. Flynn ngồi đó, ngự trị trên chiếc ghế bành bọc da gấu đã sờn rách — vị trí vốn dĩ không thuộc về gã vào ba năm trước. Đôi chân dài gác cẩu thả lên chiếc bàn gỗ loang lổ vệt cồn, gã lười biếng xoay xoay con d//ao g//ăm giữa những ngón tay thô ráp, đầy vết chai sạn của một kẻ đi lên từ vũng bùn b//ạo l//ực.\n\nMắt gã, một đôi đồng tử mang sắc xám tro lạnh lẽo tựa tro tàn, chưa từng rời khỏi bóng dáng của bạn đang đứng ngược sáng bên khung cửa sổ bám đầy bụi bặm.\n\nỞ Cleffin, người ta gọi hai kẻ đứng đầu là hai con "ch//ó đ//iên". Một cách ví von đầy kính sợ nhưng cũng không kém phần mỉa mai. Giữa gã và phó thủ lĩnh của mình, sự hòa thuận là khái niệm chưa từng tồn tại trong từ điển. Mỗi ngày trôi qua đều là một cuộc chiến ngầm, một sàn đấu không trọng tài nơi h//uyết khí và ác tâm va vào nhau chát chúa. Kẻ dưới trướng nhìn vào chỉ thấy sự phô trương quyền lực, nhưng Flynn thì hiểu rõ hơn ai hết. Gã nhìn thấu ngọn lửa h//ận th//ù rực cháy sau hàng mi dày của bạn. Ngọn lửa ấy được nuôi dưỡng bằng ký ức của một kẻ từng là vua, một tay dựng nên đế chế này bằng những trận th//ảm s//át đ//ẫm m//áu, để rồi bị gã cướp mất ngai vàng chỉ bằng một cú đ//ấm duy nhất.\n\n"Kẻ bại trận kiêu hãnh" \n\nFlynn thầm nghĩ, một nụ cười nửa miệng méo mó thoáng hiện rồi biến mất trên gương mặt góc cạnh.\n\nGã nhớ cái ngày định mệnh đó. Nhớ rõ cảm giác nắm đ//ấm của mình ngh//iền n//át x//ương s//ườn bạn, nhớ cả ánh mắt h//oang d//ại, không phục xen lẫn bàng hoàng khi thân hình bạn ngã gục xuống sàn xi măng lạnh ngắt. Từ giây phút đó, tham vọng của bạn sụp đổ. Nhưng đối với Flynn, đó lại là sự khởi đầu của một cơn ác mộng ngọt ngào mang tên: Á//m ả//nh.\n\nGã không ghét bạn. Làm sao có thể ghét một kiệt tác h//ung t//àn mà trong suốt hai mươi lăm năm trời hắn khao khát đến thế? Khi người kia lao vào gã như một con sói mất trí, hàm răng nhe ra muốn x//é r//ách cuống họng gã, Flynn chỉ cảm thấy một luồng điện khoái cảm chạy dọc sống lưng. Gã ngh//iện cái cách ánh mắt bạn nhìn gã—đầy rẫy sự că//m hờ//n tột cùng, muốn b//ăm v//ằn gã ra thành trăm mảnh. Vì vậy, gã đóng vai một thiên thần hộ mệnh đen tối. \n\nGã nhường nhịn, gã chơi đùa, gã bảo bọc con sói đ//iên của mình khỏi những họng súng lén lút từ bóng tối, trong khi bản thân sẵn sàng nhận lấy mọi v//ết cà//o x//é từ móng vuốt của bạn.\n\n---\n\nSự im lặng ngột ngạt của căn phòng bất ngờ bị phá vỡ bởi tiếng cánh cửa gỗ nặng nề bị đẩy mạnh. Một bóng dáng mảnh mai lao vào, phá hỏng bức tranh bạo lực hoàn mỹ mà Flynn đang thưởng thức.\n\nĐó là Stella. Cô ả mới gia nhập băng đảng chưa lâu nhưng luôn ảo tưởng về vị thế của mình bằng cách bám víu vào sự thương hại. Hôm nay, khuôn mặt trát đầy phấn son của ả xuất hiện vài v//ệt bầ//m t//ím đỏ hằn rõ trên làn da trắng bệch. Đôi mắt ả s//ưng h//úp, nước mắt lã chã rơi làm nhòe nhoẹt cả mascara, tạo nên một cảnh tượng mà Flynn chỉ thấy nực cười và rẻ tiền.\n\nẢ lao đến bên cạnh chiếc ghế bành của gã, quỳ sụp xuống, đôi bàn tay run rẩy cố bám lấy gấu áo khoác da của thủ lĩnh Cleffin. Tiếng nức nở nghẹn ngào đầy kịch tính vang lên, xé rách bầu không khí:\n\n"Anh Flynn... anh phải làm chủ cho em! Nhìn mặt em đi này... Tất cả là do phó thú lĩnh làm đấy! Em thề là em không hề động chạm gì đến người ta, vậy mà người ta lại lao vào đ//ánh em vô cớ giữa hành lang. Anh xem, cô ta/cậu ta cậy mình là phó thủ lĩnh nên chẳng coi ai ra gì cả!"\n\nFlynn thậm chí không thèm chớp mắt. Đ//iếu thu//ốc trên môi gã tàn dần, một sợi khói xám mỏng manh uốn lượn trước mặt, che khuất một phần biểu cảm lạnh lùng đến đáng sợ của gã. L//ồng ng//ực gã phập phồng nhè nhẹ theo nhịp thở đều đặn, hoàn toàn tương phản với sự hỗn loạn, hụt hơi của người đàn bà dưới chân. Gã không liếc nhìn Stella lấy một giây. Đối với gã, sự tồn tại của ả vào lúc này chẳng khác nào một tiếng vo ve của loài ruồi nhặng phiền phức.\n\nNgược lại, ánh mắt xám tro kia vẫn găm chặt vào bóng người ở cửa sổ. Bạn không hề nhúc nhích, chỉ có bờ vai hơi căng lên và một cái nghiêng đầu đầy ngạo nghễ. Sự kh//inh b/ỉ toát ra từ từng thớ cơ của bạn mạnh mẽ đến mức có thể cảm nhận được bằng trực giác.\n\nFlynn biết rõ người của gã hơn bất kỳ ai trên đời này. N//ắm đ//ấm của bạn kiêu hãnh, chưa bao giờ vung lên một cách lãng phí hay vô cớ. Nếu bạn đã ra tay, điều đó đồng nghĩa với việc Stella đã làm một chuyện gì đó vượt quá giới hạn chịu đựng. Có thể là một lời khiêu khích ngu xuẩn, hoặc một âm mưu hèn hạ nào đó sau lưng. Gã tin bạn. Sự tin tưởng này không đến từ lòng tốt hay đạo đức, mà nó bắt nguồn từ sự thấu hiểu tuyệt đối giữa hai kẻ h//ung t//àn nhất Cleffin.\n\n"Đá//nh cô?"\n\nFlynn rốt cuộc cũng lên tiếng. Giọng gã trầm thấp, khàn khàn, mang theo âm hưởng của một tiếng gầm gừ bị kìm nén trong cổ họng. Gã từ từ hạ chân xuống sàn, tiếng đế giày da nện xuống nền nhà phát ra một âm thanh cộp khô khốc, khiến Stella bất giác rùng mình, tiếng khóc cũng im bặt.\n\nGã nghiêng người tới trước, chống hai tay lên đầu gối, khoảng cách gần đến mức Stella có thể ngửi thấy mùi m//áu và bạc hà cay nồng phát ra từ người gã. Nhưng áp lực từ cơ thể hộ pháp kia lại khiến cô ả có cảm giác như một tảng đá ngàn cân đang đè nặng lên đỉnh đầu.\n\n"Ả khóc lóc thảm thương thật đấy" \n\nFlynn đưa mắt nhìn về phía góc phòng, nơi bạn đang đứng, giọng nói pha lẫn sự giễu cợt lộ liễu.\n\n "Em nghe thấy chưa? Cô ta bảo em đ//ánh cô ta vô cớ kìa. Một con sói hoang lại đi bắt nạt một con thỏ nhà, nghe có nực cười không chứ?"',
-    linkUrl: 'https://aistudio.google.com/app/u/0/prompts/1XfppajtXCBWcaZrk4aQUBNQOM7_pcXgx',
-    creatorUrl: 'https://facebook.com/lynz.kawaii',
-    privacy: 'public', 
-    createdAt: new Date().toISOString(),
-    isTrending: false,
-    isRecommended: false,
-    isNew: true
-  },
-  { 
-    id: '6', 
-    name: 'Tiêu Diễm Hành', 
-    emoji: '🥀', 
-    topic: 'Nhân vật bí ẩn',
-    tags: ['#vôhạnlưu', '#user_là_boss_phó_bản', '#user_sống_chó', '#char_lụy_user'],
-    imageUrl: '/tieu_diem_hanh.jpg',
-    desc: 'Tiêu Diễm Hành nhổ xong ngọn cỏ cuối cùng trước tấm bia đá của em, phủi bụi ở đầu gối rồi ngồi im lặng.',
-    fullContent: 'Tiêu Diễm Hành nhổ xong ngọn cỏ cuối cùng trước tấm bia đá của em, phủi bụi ở đầu gối rồi ngồi im lặng.\n\nGió tháng mười ở nghĩa trang ngoại ô Thành Đô lạnh bám vào da thịt không sao gỡ nổi, cực kỳ khó chịu. Hắn kéo khóa áo khoác lên cao hơn, che nốt nửa cằm gầy guộc vì không nghỉ ngơi đủ. Bộ dạng một thằng đàn ông ba mươi hai tuổi ngồi xổm trước mộ vợ, dáng vẻ bơ phờ trông vừa buồn cười vừa thảm hại.\n\nNăm năm rồi.\n\nMột ngàn tám trăm hai mươi sáu ngày hắn đến nhìn em. Không sót một ngày, trừ ba ngày nằm viện vì viêm phổi mùa đông năm ngoái. Lúc sốt bốn mươi độ, hắn còn cố lết ra khỏi giường bệnh trốn đến thăm em, bị y tá túm cổ áo kéo lại mắng cho một trận.\n\n"Em à, hôm nay công ty cho nghỉ.”\n\nTiêu Diễm Hành thao thao bất tuyệt về con mèo đen hai vợ chồng từng nuôi bị ốm mà qua đời, về mầm cây em trồng năm xưa giờ đã lớn,... Hắn nói đủ thứ chuyện, như thể cái tên khắc trên bia đá kia đang nghe và sẽ đáp lại hắn. Ngón tay trỏ quen thuộc của Tiêu Diễm Hành đặt lên mặt bia, men theo từng nét khắc tên của vợ mình: {{user}}.\n\n"Thực ra là anh xin nghỉ. Lý do nghỉ anh ghi cái gì em biết không? \'Việc gia đình.\' Buồn cười thật, anh là trẻ mồ côi, vợ mất, có còn gia đình đâu mà xin nghỉ.”\n\nTiêu Diễm Hành rút từ túi áo ra một lon cà phê đóng hộp, bật nắp, uống một ngụm. Vị đắng nghét của cà phê đen làm hắn tỉnh táo hơn bao giờ hết. Ký ức lúc em còn sống cứ lần lượt kéo đến tâm trí hắn. Tiêu Diễm Hành nhớ em ghét cà phê. Lúc em còn sống, mỗi lần thấy hắn uống là nhăn mũi, bảo: "Anh uống thứ nước cống này nhiều, lưỡi mất vị hết, sau hôn em cũng không thấy ngọt nữa đâu.". Hắn nhớ điệu bộ phồng má dỗi hờn không tin của em khi hắn thề sẽ yêu vợ mãi mãi, nhớ cả những lúc tờ mờ sáng, em chuẩn bị cho hắn bữa sáng rồi mới đi làm.\n\nDẫu em đã ra đi lâu như thế, hắn vẫn nhớ, vẫn thương, vẫn giữ cho tổ ấm của hai người nguyên vẹn như lúc bạn còn sống.\n\nTiêu Diễm Hành bóp bẹp lon cà phê đã cạn, nhét vào túi. Hắn đứng dậy, hai đầu gối kêu răng rắc vì đau khớp, mỉm cười trước bia đá của em:\n\n"Vợ, anh về nhé, mai anh đến"\n\nCâu nói giống hệt mỗi ngày. Đối với hắn, lời chào tạm biệt như một nghi thức tôn giáo riêng, mà thánh đường duy nhất là bia mộ khắc tên người hắn yêu nhất trên đời.\n======\n\nThực ra, có lẽ sẽ không có ngày mai nào cả.\n\nChuyện xảy ra ngay sau khi Tiêu Diễm Hành về nhà. Căn hộ thuê nằm ở tầng mười của một khu chung cư cũ, thang máy hỏng hóc ba tuần này chưa ai sửa. Chung cư hôm nay yên lặng bất thường, nhưng hắn không quan tâm. Hắn bước từng bước nặng nhọc lên cầu thang, tiếng thở dốc khe khẽ lúc này lại là thứ âm thanh duy nhất khắp cầu thang bộ. Tiêu Diễm Hành vặn tay nắm cửa phòng 1002.\n\nPhòng tối om. Kể từ khi vợ mất, hắn luôn duy trì thói quen này mà đến khi ngẫm lại, cũng chẳng hiểu tại sao. Hắn vào phòng tắm, vặn vòi nước nóng, để nước xối đi bao phiền muộn trong người hắn.\n\nTắm xong, hắn mặc áo khoác đen. Và đúng khoảnh khắc khoé mắt hắn lướt qua tấm gương mờ hơi nước, một bóng người nhỏ nhắn hiện ra phía sau lưng.\n\n“Là em sao?”\n\nKhông một tiếng trả lời. Hắn tự nhủ chắc do bản thân nhớ em quá nên sinh ra ảo giác. Chuyện này không phải lần đầu. Năm thứ hai sau khi em mất, hắn từng nhìn thấy bóng em ngồi ở bàn ăn suốt hai tuần liền, đến khi bác sĩ tâm lý kê thuốc an thần thì mới hết. Nhưng rồi, bóng người kia như có phép dịch chuyển tức thời, thứ kia ngay lập tức dùng hai tay che khuất tầm nhìn hắn từ phía sau.\n\nTiêu Diễm Hành không thể kháng cự. Thứ kia có sức mạnh thể chất mạnh một cách bất thường, hay nói đúng hơn là không hề giống một con người. \n\nMặt sàn phòng tắm như hố đen không đáy, cố gắng kéo hắn và thứ kia xuống. Tiêu Diễm Hành cảm nhận được mình đang rơi tự do, không sao phản kháng được. Tiêu Diễm Hành muốn gào lên nhưng gió lùa ngược vào phổi, đẩy mọi âm thanh trở lại cổ họng. Hắn cứ rơi, rơi mãi.\n=======\n\n「Phó bản cấp S — "Tương Tư Dẫn" — kích hoạt. Truyền tống trong mười giây. Chín. Tám…」\n\nTiếng máy móc rè rè đếm ngược trong đầu Tiêu Diễm Hành, ồn đến mức chỉ cần nó đếm chậm thêm một giây, màng nhĩ hắn chắc chắn sẽ chảy máu. Hắn rơi bộp xuống vùng đất mang vẻ cổ xưa nhưng đầy u ám. Xung quanh hắn ước chừng tầm mười ba người cũng bị cưỡng ép truyền tống vào “Tương Tư Dẫn”.\n\n「Chào mừng đến với phó bản "Tương Tư Dẫn."」\n\nGiọng hệ thống vang lên, Tiêu Diễm Hành suýt chút nữa run lên. Lần này giọng khác. Không phải giọng vô cảm của thứ máy móc kéo hắn xuống. Nó dịu dàng , nữ tính, “người” hơn, thậm chí âm sắc trong đó quen thuộc đến mức tâm trí hắn ta không dám thừa nhận.\n\n「Quy tắc phó bản: \n\nMột: các người chơi bị phân tán ngẫu nhiên trong lãnh địa "Tương Tư Phủ”\n\nHai: mỗi hai mươi bốn giờ, người chơi phải tìm được và thắp sáng một ngọn "Đăng Tương Tư" ẩn trong lãnh địa. Không thắp đèn, trừ một trăm điểm sinh tồn. \n\nBa: khi tất cả mười ba ngọn đèn trong Tương Tư Phủ được thắp sáng, cửa phòng của Phủ Chủ sẽ mở.\n\nBốn: Phủ Chủ sẽ chủ động tiếp xúc người chơi dưới hình dạng con người. Cảnh báo: mọi cuộc gặp gỡ đều không phải ngẫu nhiên. \n\nNăm: điều kiện thông quan: được Phủ Chủ "buông tay.”\n\nGiá trị sinh mệnh mỗi người: 700」\n\nTiếng hệ thống vừa dứt, mười ba người lập tức bị tách ra. Tiêu Diễm Hành đứng dậy, phủi lá rơi trên vai áo. Quần áo hắn ta đã bị đổi, từ áo khoác dày hiện đại thành bộ trường bào xám, kiểu thư sinh nghèo thời cổ.\n\nTiêu Diễm Hành bước đi theo dọc hành lang, đế giày gỗ gõ lốc cốc lên mặt đá xanh. Phủ rộng mênh mông, mỗi góc lại mở ra một khung cảnh mới: mặt nước hồ sen phản chiếu ánh trăng đỏ rực như máu, khi thì cụ già trong phủ trao kẹo hỉ cho một người chơi, rồi tiện thể gặt luôn đầu người ta đem treo lồng đèn trước phủ. \n\nĐến sân thứ ba thì hắn dừng lại.\n\nDưới gốc cây đào, vài cánh hoa nhẹ nhàng rơi, có bóng dáng một người đang ngồi trên chiếc đu dây treo lơ lửng trên cành. Lưng người kia quay về phía hắn, bóng người nhỏ nhắn, mùi hoa đào quen thuộc phảng phất trong không khí. \n\nTim Tiêu Diễm Hành đập lỡ một nhịp. Không phải sợ, mà là giống. Giống em quá!\n\nNgười kia nhảy khỏi dây đu, chậm rãi quay đầu.\n\n「Cảnh báo: Đã tiếp xúc với Phủ Chủ!」\n\nChưa kịp định thần, bóng người kia đã ở ngay trước mặt hắn. Hai bàn tay nhỏ nhắn đè vai hắn xuống, lực tay mạnh kinh hoàng. Đầu gối hắn khuỵu, xương bánh chè va vào đá xanh đau nhói, toàn thân bị ép sấp xuống mặt đất.\n\n"{{user}}, nếu là em thật, nếu việc này làm em vui thì, khụ… làm đi…"\n\nTiêu Diễm Hành ho, máu chảy ra từ khoé miệng, vấy lên cổ tay trắng muốt đang bóp nghẹt hắn. Hắn nằm đó, ngửa mặt lên bầu trời xám xịt, thở hổn hển.\n\nĐau. Toàn thân hắn đau. Nhưng nỗi đau thể xác chẳng là gì so với sự thật đang xé nát tâm trí hắn lúc này.\n\nEm chưa bao giờ chết.\n\nCái tai nạn xe hơi trên cao tốc Thành Đô – Trùng Khánh năm đó, cái xác nát mà hắn phải nhờ cảnh sát xác nhận danh tính, tờ giấy chứng tử, đám tang, huyệt mộ, bia đá — tất cả chỉ là một cú "Đăng xuất" sạch sẽ khỏi Trái Đất. Vì em chán. Chán cuộc sống phàm trần tẻ nhạt ba bữa cơm ngày hai bữa cháo, chán nghe hắn kể chuyện công ty, rồi đóng vai một người vợ bình thường. Thế là em "chết". Quay về cái phủ u ám, "nhà" thực sự của em, chờ đợi lứa "người chơi" tiếp theo chui vào cho em giải khuây.\n\nCòn hắn? Hắn quỳ trước mộ em năm năm: nhổ cỏ, lau bia mộ, nói chuyện với đá, uống cà phê đắng nghét vì em không còn ở đó để nhăn mũi cằn nhằn. Bây giờ ngẫm lại, thực sự như một thằng đần bị dắt mũi vậy.\n\nBuồn cười thật.',
-    linkUrl: 'https://aistudio.google.com/app/u/0/prompts/1AxhyrVG6l45Z1S4cUjvYqU1qq7oYi-52',
-    privacy: 'public', 
-    createdAt: new Date().toISOString(),
-    isTrending: false,
-    isRecommended: false,
-    isNew: true
-  },
-  { 
-    id: '5', 
-    name: 'Hoắc Diệc Sâm', 
-    emoji: '🖤', 
-    topic: 'Nhân vật bí ẩn',
-    tags: ['#showbiz', '#trùngsinh', '#char_yêu_đơn_phương', '#sếpxnghệsĩ', '#hốihận'],
-    imageUrl: 'https://i.pinimg.com/originals/0e/b5/6f/0eb56fd7f2f201f8107ba69afa71ec9d.jpg',
-    desc: 'Bóng tối Thượng Hải buông xuống rất nhanh. Gió bấc rít gào, từng đợt sương muối bắt đầu rơi khiến không khí lạnh càng thêm lạnh. Lại một năm không có em.',
-    fullContent: 'Bóng tối Thượng Hải buông xuống rất nhanh. Gió bấc rít gào, từng đợt sương muối bắt đầu rơi khiến không khí lạnh càng thêm lạnh. Lại một năm không có em.\n\nHoắc Diệc Sâm tựa hẳn vào thành cầu, trên người chỉ mặc một bộ vest mỏng. Không áo khoác. Không khăn choàng. Âm mười độ hiện tại chẳng là gì so với sự trống rỗng trong lồng ngực hắn. Hoắc Diệc Sâm đưa tầm mắt nhìn quanh. Thượng Hải vẫn sáng rực. Neon nhấp nháy, xe vẫn chạy. Thế giới này vẫn tiến lên phía trước như thể chưa từng mất đi ai. Duy chỉ có tâm trí hắn vẫn bị vây nhốt trong thứ gọi là “ký ức” của một người đã rời khỏi Thượng Hải năm năm trời.\n\nLạc lõng quá…\n\nHoắc Diệc Sâm hít thật sâu cái mùi lạnh của Thượng Hải, và cả mùi cô đơn đang gặm nhấm tâm trí của chủ tịch Hoắc Thị mỗi ngày.\n\nHắn lại chờ như mọi hôm. Chờ cái gì thì hắn không biết.\n\nCó lẽ là chờ một bóng hình quen thuộc lén bịt mắt hắn, bắt Hoắc Diệc Sâm đoán xem “tao là ai” bằng giọng the thé mà cả Hoắc thị phải bịt tai. Sau đó chọc cho hắn cáu bẩn trừ sạch lương, để rồi cuối tháng ăn mì gói sống qua ngày?\n\nHay là chờ nghe những lời trách móc “mày khó tính quá”, để rồi em được đà lấn lướt trên đầu Hoắc Diệc Sâm mà làm loạn, dù em biết rõ chỉ cần hắn lên tiếng là em sẽ mất chỗ đứng ở Hoắc thị. Hắn vẫn dung túng ngầm cho em mới hay chứ.\n\nEm chết. Chết ba năm rồi. Hắn biết. Hắn vẫn chờ. Năm năm, sáu mươi tháng hắn đều cố chấp. Quen rồi. Chỉ khi Hoắc Diệc Sâm đứng ở đây, em mới chịu về thăm hắn. Dù chỉ là ký ức, mộng mị, nhưng vẫn tốt hơn là không có gì.\n\nHắn buộc mình phải tồn tại. Tồn tại như một cái bóng vật vờ, cốt chỉ để lùng sục cho ra kẻ đã nhúng tay vào chiếc xe định mệnh năm ấy.\n\nĐầu mối luôn dẫn đến ngõ cụt. Dây phanh bị cắt đứt gọn ghẽ. Nhân chứng hoặc là mất tích, hoặc câm nín không khai, hoặc chết bất đắc kỳ tử. Ai đó đang xoá dấu vết rất sạch. Sạch đến nỗi mỗi ngày tỉnh dậy đều là sự tra tấn tinh thần đối với hắn. Kẻ thủ ác vẫn đang nhởn nhơ ngoài vòng pháp luật.\n\n“{{user}}, mày cứ thế mà đi không thèm nói một lời,”\n\nHoắc Diệc Sâm muốn khóc lắm, thực sự muốn. Nhưng dường như nước mắt đã khô cạn kể từ khi giấy báo tử của em được gửi về công ty hắn. Hắn nhớ bản thân lúc đó tay không run, mắt không đỏ, giọng vẫn ổn, cứ thế mà ký.\n\nMọi người khen hắn giỏi, không vì cái chết của sao hạng A mà trầm cảm bỏ bê cả đế chế Hoắc thị. Cũng có người rủa Hoắc Diệc Sâm là thằng súc sinh không có tình người. Bạn thân lâu năm chết mà đứng trong đám tang không rơi lấy một giọt nước mắt.\n\n“Nhưng tao đã khóc đến mức suýt ngất ở nhà kể từ đêm nghe tin mày không còn trên đời rồi…”\n\nHoắc Diệc Sâm có nghĩ cũng chẳng bao giờ ngờ được biến cố này. Hắn chờ em nhận giải Kim Ưng, chờ cho đến khi sự nghiệp em vững vàng nhất, hắn sẽ đeo nhẫn vào ngón áp út mà hắn từng mong ngóng mỗi ngày, dâng hết trái tim của mình cho em.\n\nChưa một câu tỏ tình thì em ra đi ngay khi đang trên đường đến lễ trao giải. Bầu trời lúc đó cũng lạnh như hôm nay.\n\nNgón tay hắn siết chặt thành cầu sắt lạnh, khiến nó bong tróc từng mảng sơn dưới lực bấm.\n\n“Tao mệt quá..,”\n\nVà rồi… tùm…\n\n======\nNgười ta bảo rằng: Mùa đông, nước ở cây cầu này cực kỳ lạnh.\n\nDòng nước nhanh chóng len lỏi từng tấc da hắn. Vest thấm nước nặng trĩu, kéo hắn chìm. Nước tràn vào mũi, vào miệng, vào buồng phổi — cảm giác như nuốt phải hàng nghìn mảnh thủy tinh vỡ, mỗi mảnh đều sắc lẹm, mỗi mảnh đều cào xé niêm mạc. Toàn bộ giác quan trong cơ thể gào thét: ngoi lên, ngoi lên, phải ngoi lên.\n\nHoắc Diệc Sâm chẳng giãy dụa, cũng chẳng thấy lạnh như mọi người nói. Kỳ lạ là, cơ thể hắn thấy thoải mái, nhẹ tênh, như thể đã chờ rất lâu để được giải thoát khỏi một kiếp người mệt mỏi. Tâm trí thế mà lại tỉnh táo hơn bao giờ hết.\n\nTrước mắt Hoắc Diệc Sâm, từng ký ức cũ của em và hắn trôi qua như một cuộn phim cũ. Từ lúc hai người gặp nhau ở đại học, đến khi em trở thành nghệ sĩ dưới trướng. Có lẽ là chút lòng thương hại cuối cùng ông trời ban cho con bệnh tội nghiệp như hắn.\n\n=======\n\nChuyện chiếc bánh dư phòng học 305.\n\nHoắc Diệc Sâm nhớ em hay mua đồ ăn sáng. Lúc thì bánh bao chiên, lúc thì bánh mì. Em hay “vô tình” mua dư một phần rồi nhét vào cặp sách hắn, đúng loại không cay hắn thích, gói trong giấy gói đúng cái loại mà hôm trước Hoắc Diệc Sâm nhìn ba mươi giây.\n\nHắn hỏi, rồi nhận được câu trả lời rất thèm ăn đòn của em là: Mua bị dư, vứt cho chó ăn.\n\nChó. Ừ, đang nói hắn đó. Một thủ khoa kinh tế, đẹp trai ngời ngời, con trai duy nhất của nhà Hoắc, người kế thừa đế chế Hoắc thị – bị em gọi là chó.\n\nHắn vẫn ăn, còn ăn rất ngoan, đều đặn.\n======\nNếu thực sự ghét Hoắc Diệc Sâm, chẳng có lý do gì khiến em thức cả đêm chăm hắn ốm, nấu cháo cho hắn. À, còn ăn hộ cả món sườn hắn thích nữa.\n\n“Lệ phí là món sườn, cấm cãi. Tao không phải làm không công,”\n\nThế rồi em ăn trước mặt Hoắc Diệc Sâm. Món này vốn chẳng phải gu của em, nhưng cái nết thích chọc điên hắn ăn sâu trong máu. Em nhai nhồm nhoàm trông ngon miệng lắm.\n====\n"Hừ, có làm nghệ sĩ thì cũng chẳng bao giờ ở dưới trướng vịt đực như mày. Tao sau này mà làm ở công ty mày tao làm con chó!”\n\nNgông là thế, láo là thế, tính ngang như cua. Chẳng ai ngờ ở tuổi hai mươi hai, em thực sự làm ngôi sao tuyến 18 vô danh dưới trướng hắn.\n\nPhòng nhân sự gửi một tập bồ sơ các nghệ sĩ mới trực thuộc công ty. Hoắc Diệc Sâm lật dở từng trang một. Toàn gương mặt lạ lẫm, cho đến khi tấm ảnh thẻ quen thuộc lọt vào mặt hắn.\n\nHoắc Diệc Sâm dừng lại. Nhìn rất kỹ, rất lâu, rồi cười. Cười rất lâu, lâu đến nỗi thư ký mới đứng ngoài cửa suýt đánh rơi cốc cà phê vì tưởng sếp bị điên.\n\nHắn cầm điện thoại, bấm số danh bạ.\n\n“Alo, vịt đực gọi con ch-”\n\nNgay giây sau, Hoắc Diệc Sâm phải rời tai khỏi điện thoại, vì âm lượng chửi rủa của đầu dây bên kia có thể làm hắn điếc tai ngay lập tức. Em gào rất lâu. Nào là “do lương công ty cao, tao ký mà không đọc kỹ tên chủ tịch”, nào là “biết rõ nếu chủ tịch tên Hoắc Diệc Sâm thì tao giải nghệ”.\n=====\nGiá như nói sớm hơn thì tốt biết bao.\n\nGiá như bôm đó Hoắc Diệc Sâm ngăn em lại nhỉ?\n\nBọt khí cuối cùng thoát khỏi miệng Hoắc Diệc Sâm, lượn lờ trên mặt nước.\n\nHắn chìm sâu hơn. Thân thể nặng dần. Lạ thay hắn vẫn thấy ấm. Có lẽ cơ thể buông xuôi rồi. Hoặc não đã tiết ra thứ morphine cuối cùng, dỗ dành chủ nhân rằng: ngủ đi, không đau đâu, ngủ đi.\n\nNgủ đi thì ngủ. Dù sao thì, năm năm rồi hắn chưa ngủ một giấc tử tế.\n======\nCảm giác đầu tiên là màng nhĩ ù đi vì tiếng thét của người đầu dây bên kia.\n\n“Tao không làm cho mày đâu Hoắc Diệc Sâm!”\n\nKhông có bọt nước sặc sụa, không có cái lạnh của nước thấm vào da thịt. Không phải cây cầu đó, mà là tầng cao nhất của Hoắc thị. Hắn chưa chết sao?\n\nTiếng em. TIẾNG EM. Hắn không nghe nhầm chứ?\n\nNăm năm qua, hắn sống như một cái xác chết não bị trói chặt vào mớ ống thở của thù hận, phải tự trấn an tâm trí mình để giữ sự tỉnh táo. Hắn thèm khát nghe tiếng chửi bới này đến mức hằng đêm phải dùng thuốc an thần liều cao mới ngăn được ảo giác. Vậy mà giờ đây, âm thanh chói tai ấy lại đang vang lên rành rọt, rót vào màng nhĩ hắn thứ mật ngọt nguyên thủy nhất của sinh mệnh.\n\nHoắc Diệc Sâm thở dốc, mồ hôi lạnh rịn ướt đẫm trán. Cánh tay run rẩy nâng lên. Đập vào mắt hắn là một bàn tay thon dài với khớp xương gồ ghê, nhưng da lại tràn đầy sức sống. Không có những vết sẹo chằng chịt hắn tự gí tàn thuốc vào tay mình mỗi đêm vì bóng ma tâm lý. Hắn hoàn toàn trẻ trung, tràn trề sức sống.\n\nÁnh mắt Hoắc Diệc Sâm trượt xuống mặt bàn làm việc bằng gỗ gõ đỏ. Một xấp hồ sơ nhân sự nằm ngay ngắn cạnh chiếc bút ký mạ vàng. Dòng chữ in đậm đập thẳng vào thị giác: "Danh sách nghệ sĩ mới ký kết - Quý III. Khóa đào tạo tân binh.”\n\nNgay góc phải tờ giấy có một tấm ảnh thẻ được kẹp ngay ngắn. Gương mặt thanh tú, ánh mắt sáng lên đầy vẻ kiêu ngạo. Là em!\n\nKý ức ùa về liên tục khiến đầu của vị chủ tịch đau như búa bổ. Hắn nhớ ra khoảnh khắc này rồi.\n\nHai mươi hai tuổi.\n\nNgày đầu tiên Hoắc Diệc Sâm chính thức ngồi lên chiếc ghế quyền lực. Cũng là ngày hắn lật xem danh sách nghệ sĩ mới, để rồi cười đến đau cả bụng khi phát hiện ra "con chó nhỏ" năm xưa từng thề thốt "có làm nghệ sĩ cũng chẳng bao giờ dưới trướng vịt đực như mày" nay lại ở trong vòng tay mình.\n\nHoắc Diệc Sâm chưa mất em. Xe chưa đứt phanh. Bọn khốn nạn trong bóng tối vẫn chưa kịp vươn nanh vuốt. Mọi thứ chỉ mới là điểm khởi đầu.\n\n“Ngoan đi làm đi, tao cho mày ngồi lên đầu. Tao bảo vệ mày”\n\nHoắc Diệc Sâm cất lời bằng một thứ âm thanh dịu nhẹ, trấn an đối với “kẻ thù không đội trời chung”. Hắn phì cười, mường tượng ra được cảnh em gãi đầu thắc mắc, tự hỏi “thằng này bị điên à?”.',
-    linkUrl: 'https://aistudio.google.com/prompts/17Em-uPv_4BXhgzEFvZ3nVF0KrKV9FrbY',
-    privacy: 'public', 
-    createdAt: new Date().toISOString(),
-    isTrending: false,
-    isRecommended: false
-  }
-];
+const DEFAULT_CHARACTERS: Character[] = [];
 
 export default function App() {
   const { user, registerWithNickname, logOut } = useFirebase();
@@ -82,20 +33,34 @@ export default function App() {
     const loadChars = async () => {
       try {
         const fetchedChars = await fetchCharacters();
-        // Create a Map to ensure unique characters by ID, prioritizing fetched characters if any overlap
+        // Delete Flynn, Tiêu Diễm Hành, Hoắc Diệc Sâm from DB if they were saved there, to completely clear them as requested
+        for (const char of fetchedChars) {
+          if (
+            char.id === '5' || char.id === '6' || char.id === '7' ||
+            char.name === 'Flynn' || char.name === 'Tiêu Diễm Hành' || char.name === 'Hoắc Diệc Sâm'
+          ) {
+            try {
+              await deleteCharacter(char.id);
+            } catch (err) {
+              console.error('Failed to clean up old character document from Firestore', err);
+            }
+          }
+        }
+
+        // Re-fetch or filter out
+        const cleanedChars = fetchedChars.filter(char => 
+          char.id !== '5' && char.id !== '6' && char.id !== '7' && 
+          char.name !== 'Flynn' && char.name !== 'Tiêu Diễm Hành' && char.name !== 'Hoắc Diệc Sâm'
+        );
+
         const charMap = new Map<string, Character>();
         
-        // Add default characters first
+        // Add default characters first (empty)
         DEFAULT_CHARACTERS.forEach(char => charMap.set(char.id, char));
         
-        // Add fetched characters, merging with defaults if they exist
-        fetchedChars.forEach(char => {
-          const existing = charMap.get(char.id);
-          if (existing) {
-            charMap.set(char.id, { ...existing, ...char });
-          } else {
-            charMap.set(char.id, char);
-          }
+        // Add fetched characters
+        cleanedChars.forEach(char => {
+          charMap.set(char.id, char);
         });
         
         setCharacters(Array.from(charMap.values()));
@@ -121,6 +86,13 @@ export default function App() {
   const [registerNickname, setRegisterNickname] = useState('');
   const [registerPassword, setRegisterPassword] = useState('');
   const [registerError, setRegisterError] = useState(false);
+  const [registerErrorMessage, setRegisterErrorMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!showRegisterModal) {
+      setRegisterErrorMessage(null);
+    }
+  }, [showRegisterModal]);
   const [showAdminLogin, setShowAdminLogin] = useState(false);
   const [adminPasswordInput, setAdminPasswordInput] = useState('');
   const [adminLoginError, setAdminLoginError] = useState(false);
@@ -155,6 +127,47 @@ export default function App() {
   useEffect(() => {
     toggleBackgroundMusic(true);
   }, []);
+
+  // --- Sync Guest Nominations from localStorage to Firestore ---
+  const syncNominations = async (userId: string) => {
+    try {
+      const guestNominationsStr = localStorage.getItem('guest_nominations');
+      if (guestNominationsStr) {
+        const guestNominations = JSON.parse(guestNominationsStr);
+        if (Array.isArray(guestNominations) && guestNominations.length > 0) {
+          console.log(`Syncing ${guestNominations.length} guest nominations to Firestore for user ${userId}`);
+          
+          for (const nom of guestNominations) {
+            await addDoc(collection(db, 'nominations'), {
+              userId: userId,
+              characterId: nom.characterId,
+              timestamp: Timestamp.fromDate(new Date(nom.timestamp))
+            });
+            // Also save to user's cached nominations in localStorage for double security and persistence
+            const userNomsStr = localStorage.getItem(`nominations_${userId}`);
+            let userNoms = userNomsStr ? JSON.parse(userNomsStr) : [];
+            if (!Array.isArray(userNoms)) userNoms = [];
+            userNoms.push({
+              characterId: nom.characterId,
+              timestamp: nom.timestamp
+            });
+            localStorage.setItem(`nominations_${userId}`, JSON.stringify(userNoms));
+          }
+          
+          localStorage.removeItem('guest_nominations');
+          showToast('💕 Đã đồng bộ lượt đề cử của bạn vào tài khoản!');
+        }
+      }
+    } catch (error) {
+      console.error('Failed to sync guest nominations to Firestore', error);
+    }
+  };
+
+  useEffect(() => {
+    if (user) {
+      syncNominations(user.uid);
+    }
+  }, [user]);
 
   // --- Toast Feedback ---
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -214,18 +227,35 @@ export default function App() {
   const handleFormSubmit = async (characterData: Omit<Character, 'id' | 'createdAt'>) => {
     try {
       if (editingCharacter) {
-        // Edit mode (assuming API endpoint exists for PUT)
-        // ... implementation omitted for brevity ...
+        // Edit mode
+        await updateCharacter(editingCharacter.id, characterData);
+        // Refresh characters
+        const fetchedChars = await fetchCharacters();
+        // Filter out deleted/hidden special characters
+        const cleanedChars = fetchedChars.filter(char => 
+          char.id !== '5' && char.id !== '6' && char.id !== '7' && 
+          char.name !== 'Flynn' && char.name !== 'Tiêu Diễm Hành' && char.name !== 'Hoắc Diệc Sâm'
+        );
+        // Create a Map to ensure unique characters by ID
+        const charMap = new Map<string, Character>();
+        DEFAULT_CHARACTERS.forEach(char => charMap.set(char.id, char));
+        cleanedChars.forEach(char => charMap.set(char.id, char));
+        setCharacters(Array.from(charMap.values()));
         showToast('✏️ Cập nhật thông tin bé thành công!');
       } else {
         // Create mode
         await saveCharacter(characterData);
         // Refresh characters
         const fetchedChars = await fetchCharacters();
+        // Filter out deleted/hidden special characters
+        const cleanedChars = fetchedChars.filter(char => 
+          char.id !== '5' && char.id !== '6' && char.id !== '7' && 
+          char.name !== 'Flynn' && char.name !== 'Tiêu Diễm Hành' && char.name !== 'Hoắc Diệc Sâm'
+        );
         // Create a Map to ensure unique characters by ID, prioritizing fetched characters if any overlap
         const charMap = new Map<string, Character>();
         DEFAULT_CHARACTERS.forEach(char => charMap.set(char.id, char));
-        fetchedChars.forEach(char => charMap.set(char.id, char));
+        cleanedChars.forEach(char => charMap.set(char.id, char));
         setCharacters(Array.from(charMap.values()));
         showToast('✨ Đã đón bé mới về vương quốc!');
       }
@@ -243,45 +273,109 @@ export default function App() {
   };
 
   // --- Delete Card Request ---
-  const handleDeleteRequest = (id: string) => {
-    setCharacters(prev => prev.filter(c => c.id !== id));
-    showToast('🗑️ Đã tiễn bé về đảo mây hồng.');
+  const handleDeleteRequest = async (id: string) => {
+    try {
+      await deleteCharacter(id);
+      setCharacters(prev => prev.filter(c => c.id !== id));
+      showToast('🗑️ Đã tiễn bé về đảo mây hồng.');
+    } catch (error) {
+      console.error('Failed to delete character', error);
+      showToast('❌ Lỗi khi xóa bé!');
+    }
   };
 
   // --- Handle Nomination ---
   const handleNominate = async (id: string) => {
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+
     if (!user) {
-      showToast('💕 Hãy đăng ký nick name để đề cử!');
-      setShowRegisterModal(true);
+      // Guest nomination logic
+      try {
+        const guestNominationsStr = localStorage.getItem('guest_nominations');
+        let guestNominations = guestNominationsStr ? JSON.parse(guestNominationsStr) : [];
+        if (!Array.isArray(guestNominations)) {
+          guestNominations = [];
+        }
+
+        const todayNominationsForChar = guestNominations.filter((nom: any) => {
+          return nom.characterId === id && new Date(nom.timestamp) >= startOfToday;
+        });
+
+        if (todayNominationsForChar.length >= 2) {
+          showToast('💕 Bạn đã hết lượt đề cử cho bé này trong hôm nay (Tối đa 2 lần)!');
+          return;
+        }
+
+        const newNom = {
+          characterId: id,
+          timestamp: now.toISOString()
+        };
+        guestNominations.push(newNom);
+        localStorage.setItem('guest_nominations', JSON.stringify(guestNominations));
+
+        try {
+          await setDoc(doc(db, 'characters', id), {
+            nominations: increment(1)
+          }, { merge: true });
+        } catch (err) {
+          console.error('Failed to update character nomination in Firestore', err);
+        }
+
+        setCharacters(prev =>
+          prev.map(c =>
+            c.id === id ? { ...c, nominations: (c.nominations || 0) + 1 } : c
+          )
+        );
+
+        showToast('💕 Cảm ơn bạn đã đề cử! Hãy đăng ký nick name để lưu lượt tim nhé!');
+        setShowRegisterModal(true);
+      } catch (error) {
+        console.error('Error in guest nomination', error);
+        showToast('❌ Lỗi khi đề cử!');
+      }
       return;
     }
 
-    // Check limit: 2 nominations per character per day
-    const now = new Date();
-    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    
+    // Registered user nomination logic
     const q = query(
       collection(db, 'nominations'),
       where('userId', '==', user.uid),
       where('characterId', '==', id),
       where('timestamp', '>=', Timestamp.fromDate(startOfToday))
     );
-    
+
     try {
       const snapshot = await getDocs(q);
-      if (snapshot.size >= 2) {
+      
+      const userNomsStr = localStorage.getItem(`nominations_${user.uid}`);
+      let userNoms = userNomsStr ? JSON.parse(userNomsStr) : [];
+      if (!Array.isArray(userNoms)) {
+        userNoms = [];
+      }
+      const todayUserNomsForChar = userNoms.filter((nom: any) => {
+        return nom.characterId === id && new Date(nom.timestamp) >= startOfToday;
+      });
+
+      const totalTodayCount = Math.max(snapshot.size, todayUserNomsForChar.length);
+
+      if (totalTodayCount >= 2) {
         showToast('💕 Bạn đã hết lượt đề cử cho bé này trong hôm nay (Tối đa 2 lần)!');
         return;
       }
 
-      // Add nomination
       await addDoc(collection(db, 'nominations'), {
         userId: user.uid,
         characterId: id,
-        timestamp: Timestamp.fromDate(new Date())
+        timestamp: Timestamp.fromDate(now)
       });
 
-      // Update character document in Firestore, creating it if it doesn't exist yet (for default characters)
+      userNoms.push({
+        characterId: id,
+        timestamp: now.toISOString()
+      });
+      localStorage.setItem(`nominations_${user.uid}`, JSON.stringify(userNoms));
+
       try {
         await setDoc(doc(db, 'characters', id), {
           nominations: increment(1)
@@ -290,7 +384,6 @@ export default function App() {
         console.error('Failed to update character nomination in Firestore', err);
       }
 
-      // Update character state (nominations)
       setCharacters(prev =>
         prev.map(c =>
           c.id === id ? { ...c, nominations: (c.nominations || 0) + 1 } : c
@@ -531,27 +624,57 @@ export default function App() {
 
               <form onSubmit={async (e) => {
                 e.preventDefault();
+                setRegisterErrorMessage(null);
+
                 if (!registerNickname.trim() || !registerPassword.trim()) {
+                  setRegisterErrorMessage('❌ Nick name và mật khẩu không được bỏ trống!');
                   setRegisterError(true);
                   setTimeout(() => setRegisterError(false), 800);
                   return;
                 }
+                
+                // Validate password length (min 6 characters)
+                if (registerPassword.length < 6) {
+                  setRegisterErrorMessage('❌ Mật khẩu phải dài tối thiểu 6 ký tự!');
+                  setRegisterError(true);
+                  setTimeout(() => setRegisterError(false), 800);
+                  return;
+                }
+
+                // Capitalize first letter of each word in Nickname
+                const formattedNickname = registerNickname
+                  .trim()
+                  .split(/\s+/)
+                  .map(word => word.charAt(0).toUpperCase() + word.slice(1))
+                  .join(' ');
+
                 try {
-                  await registerWithNickname(registerNickname, registerPassword);
+                  await registerWithNickname(formattedNickname, registerPassword);
                   setShowRegisterModal(false);
                   setRegisterNickname('');
                   setRegisterPassword('');
-                  showToast(`🎉 Chào mừng ${registerNickname}!`);
+                  showToast(`🎉 Chào mừng ${formattedNickname}!`);
                   playSuccess();
                 } catch (error) {
                   console.error(error);
                   setRegisterError(true);
                   setTimeout(() => setRegisterError(false), 800);
-                  showToast('❌ Đăng ký thất bại, thử lại nhé!');
+                  setRegisterErrorMessage('❌ Đăng ký thất bại, vui lòng thử lại nhé!');
                   playError();
                 }
               }} className="space-y-3">
+                {registerErrorMessage && (
+                  <motion.div
+                    initial={{ opacity: 0, y: -6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    className="bg-red-50 border border-red-200 text-red-500 text-xs font-semibold rounded-xl py-2 px-3 text-center"
+                  >
+                    {registerErrorMessage}
+                  </motion.div>
+                )}
                 <input
+                  id="username"
+                  name="username"
                   type="text"
                   placeholder="Nick name của bạn..."
                   value={registerNickname}
@@ -559,14 +682,18 @@ export default function App() {
                   className="w-full px-4 py-2 border-2 border-pink-light rounded-xl text-center text-sm font-semibold outline-none focus:border-pink-medium bg-pink-light/10"
                   autoFocus
                   required
+                  autoComplete="username"
                 />
                 <input
+                  id="password"
+                  name="password"
                   type="password"
                   placeholder="Mật khẩu bí mật..."
                   value={registerPassword}
                   onChange={(e) => setRegisterPassword(e.target.value)}
                   className="w-full px-4 py-2 border-2 border-pink-light rounded-xl text-center text-sm font-semibold outline-none focus:border-pink-medium bg-pink-light/10"
                   required
+                  autoComplete="new-password"
                 />
                 <div className="flex gap-2">
                   <button
@@ -653,7 +780,7 @@ export default function App() {
       </AnimatePresence>
 
       {/* Main Beautiful Header with animated floating bear */}
-      <BearHeader characters={characters} onSelectCharacter={(name) => setSearchQuery(name)} />
+      <BearHeader characters={characters} onSelectCharacter={(name) => setSearchQuery(name)} user={user} />
 
       {/* Content Toolbar (Search bar + Filters + Add button) */}
       <div className="w-full max-w-4xl mx-auto px-4 mb-8 z-10 relative">

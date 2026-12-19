@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Sparkles, Heart } from 'lucide-react';
 import { playGiggle, playPop, playSuccess, playError } from '../utils/audio';
@@ -9,22 +9,35 @@ import { Character } from '../types';
 interface BearHeaderProps {
   characters: Character[];
   onSelectCharacter?: (name: string) => void;
+  user?: any;
 }
 
-export default function BearHeader({ characters, onSelectCharacter }: BearHeaderProps) {
+export default function BearHeader({ characters, onSelectCharacter, user }: BearHeaderProps) {
   const [isGiggling, setIsGiggling] = useState(false);
   const [rawClickCount, setRawClickCount] = useState(0);
   const [randomChars, setRandomChars] = useState<Character[]>([]);
   const [isExploded, setIsExploded] = useState(false);
   const [isSleeping, setIsSleeping] = useState(() => {
-    return localStorage.getItem('last_exploded_date') === new Date().toDateString();
+    return false;
   });
   const [hasNoMatch, setHasNoMatch] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
+  // --- Sync Bear State when User changes ---
+  useEffect(() => {
+    setRawClickCount(0);
+    setRandomChars([]);
+    setHasNoMatch(false);
+
+    const storageKey = user ? `last_exploded_date_${user.uid}` : 'last_exploded_date';
+    const isExplodedToday = localStorage.getItem(storageKey) === new Date().toDateString();
+    setIsSleeping(isExplodedToday);
+  }, [user]);
+
   const handleBearClick = () => {
     // Check if user already exploded it today
-    const lastExplodedDate = localStorage.getItem('last_exploded_date');
+    const storageKey = user ? `last_exploded_date_${user.uid}` : 'last_exploded_date';
+    const lastExplodedDate = localStorage.getItem(storageKey);
     const today = new Date().toDateString();
     if (lastExplodedDate === today) {
       playError();
@@ -97,7 +110,7 @@ export default function BearHeader({ characters, onSelectCharacter }: BearHeader
       setHasNoMatch(false);
       
       // Mark as exploded for today
-      localStorage.setItem('last_exploded_date', new Date().toDateString());
+      localStorage.setItem(storageKey, new Date().toDateString());
       setIsSleeping(true);
       
       // Regenerate after 1.5s
