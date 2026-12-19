@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { X, Sparkles, Lock, Upload, Trash2, Tag, FileText, Link, Check, Smile } from 'lucide-react';
-import { Character } from '../types';
+import { Character, CharacterCategory } from '../types';
 import { playPop, playSuccess } from '../utils/audio';
 import { getGoogleDriveDirectLink } from '../utils/drive';
 
@@ -30,6 +30,7 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
   const [isTrending, setIsTrending] = useState(false);
   const [isRecommended, setIsRecommended] = useState(false);
   const [isNew, setIsNew] = useState(false);
+  const [categories, setCategories] = useState<CharacterCategory[]>([]);
   
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -61,6 +62,7 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
       setIsTrending(editingCharacter.isTrending || false);
       setIsRecommended(editingCharacter.isRecommended || false);
       setIsNew(editingCharacter.isNew || false);
+      setCategories(editingCharacter.categories || []);
     } else {
       // Reset form
       setName('');
@@ -76,6 +78,7 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
       setIsTrending(false);
       setIsRecommended(false);
       setIsNew(true); // Default to new for newly added
+      setCategories([]);
     }
   }, [editingCharacter, isOpen]);
 
@@ -176,6 +179,7 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
       isTrending,
       isRecommended,
       isNew,
+      categories: categories.length > 0 ? categories : undefined,
     });
     
     playSuccess();
@@ -472,6 +476,37 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
                   />
                   <span>Mới đăng tải 🌟</span>
                 </label>
+              </div>
+            </div>
+
+            {/* Category Select (BG / BL / Any-gender) */}
+            <div>
+              <label className="block text-xs font-bold text-stone-500 mb-1.5 uppercase tracking-wide">
+                Phân loại (Thể loại)
+              </label>
+              <div className="grid grid-cols-3 gap-2">
+                {(['BG', 'BL', 'Any-gender'] as CharacterCategory[]).map((cat) => {
+                  const selected = categories.includes(cat);
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => {
+                        playPop();
+                        setCategories((prev) =>
+                          prev.includes(cat) ? prev.filter((c) => c !== cat) : [...prev, cat]
+                        );
+                      }}
+                      className={`py-2 px-3 rounded-xl text-xs font-bold border-2 transition-all cursor-pointer ${
+                        selected
+                          ? 'bg-pink-dark border-pink-dark text-white shadow-xs'
+                          : 'bg-white border-pink-light text-stone-500 hover:border-pink-medium hover:text-pink-dark'
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 

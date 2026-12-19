@@ -148,10 +148,19 @@ export default function CharacterCard({ character, isOwner, onDelete, onEdit, on
           </div>
 
 
-          {/* Tags */}
-          {(character.tags?.length || character.topic || character.isTrending || character.isRecommended || character.isNew) ? (
+          {/* Tags & Categories */}
+          {(character.categories?.length || character.tags?.length || character.topic || character.isTrending || character.isRecommended || character.isNew) ? (
             <div className="flex flex-wrap gap-1 items-center">
               <span className="font-bold text-pink-dark mr-1">Tags:</span>
+
+              {character.categories && character.categories.map((cat) => (
+                <span
+                  key={cat}
+                  className="bg-purple-50 text-purple-700 px-2 py-0.5 rounded-md text-[11px] font-bold border border-purple-200 shadow-2xs"
+                >
+                  {cat}
+                </span>
+              ))}
               
               {character.isTrending && (
                 <span className="bg-amber-50 text-amber-700 px-2 py-0.5 rounded-md text-[11px] font-bold border border-amber-200 shadow-2xs flex items-center gap-0.5">

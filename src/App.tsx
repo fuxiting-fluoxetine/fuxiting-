@@ -7,14 +7,14 @@ import {
   ArrowUp
 } from 'lucide-react';
 
-import { Character } from './types';
+import { Character, CharacterCategory } from './types';
 import { fetchCharacters, saveCharacter, updateCharacter, deleteCharacter } from './utils/api';
 import BearHeader from './components/BearHeader';
 import CharacterCard from './components/CharacterCard';
 import AddCharacterModal from './components/AddCharacterModal';
+import YouTubeMusicBox from './components/YouTubeMusicBox';
 import { 
-  playPop, playSuccess, playUnlock, playError, 
-  toggleBackgroundMusic, isMusicPlayingState 
+  playPop, playSuccess, playUnlock, playError 
 } from './utils/audio';
 import { useFirebase } from './FirebaseProvider';
 import { db } from './firebase';
@@ -76,7 +76,7 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [filterPrivacy, setFilterPrivacy] = useState<'all' | 'public' | 'private'>('all');
   const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'alphabetical'>('newest');
-  const [activeTab, setActiveTab] = useState<'all' | 'trending' | 'recommended' | 'new'>('all');
+  const [activeTab, setActiveTab] = useState<'all' | 'trending' | 'recommended' | 'new' | CharacterCategory>('all');
 
   // --- Owner (Admin) Session State ---
   const [isOwner, setIsOwner] = useState(() => {
@@ -101,9 +101,6 @@ export default function App() {
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingCharacter, setEditingCharacter] = useState<Character | null>(null);
 
-  // --- Audio State ---
-  const [isMusicOn, setIsMusicOn] = useState(true);
-
   // --- Scroll to Top State ---
   const [showScrollTop, setShowScrollTop] = useState(false);
 
@@ -123,10 +120,6 @@ export default function App() {
     playPop();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
-
-  useEffect(() => {
-    toggleBackgroundMusic(true);
-  }, []);
 
   // --- Sync Guest Nominations from localStorage to Firestore ---
   const syncNominations = async (userId: string) => {
@@ -175,15 +168,6 @@ export default function App() {
   const showToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3000);
-  };
-
-  // --- Audio Toggle ---
-  const handleMusicToggle = () => {
-    playPop();
-    const newState = !isMusicOn;
-    setIsMusicOn(newState);
-    toggleBackgroundMusic(newState);
-    // Removed showToast notification here
   };
 
   // --- Admin Login/Logout ---
@@ -404,16 +388,27 @@ export default function App() {
     showToast('🔗 Đã sao chép liên kết thế giới gấu hồng!');
   };
 
+  const hasCategory = (char: Character, cat: CharacterCategory) => {
+    if (char.categories?.includes(cat)) return true;
+    const normalizedCat = cat.toLowerCase().replace(/[^a-z0-9]/g, '');
+    return (char.tags || []).some((t) => {
+      const normalizedTag = t.toLowerCase().replace(/^#/, '').replace(/[^a-z0-9]/g, '');
+      return normalizedTag === normalizedCat;
+    });
+  };
+
   // --- Filtered and Sorted Characters ---
   const filteredCharacters = characters.filter(char => {
     // Search match across multiple fields
     const tagsString = char.tags ? char.tags.join(' ') : '';
+    const categoriesString = char.categories ? char.categories.join(' ') : '';
     const text = (
       (char.name || '') + ' ' + 
       (char.desc || '') + ' ' + 
       (char.topic || '') + ' ' + 
       (char.fullContent || '') + ' ' +
-      tagsString
+      tagsString + ' ' +
+      categoriesString
     ).toLowerCase();
     const matchesSearch = text.includes(searchQuery.toLowerCase());
 
@@ -437,6 +432,8 @@ export default function App() {
       const ageInMs = Date.now() - createdAtMs;
       const ageInDays = ageInMs / (1000 * 60 * 60 * 24);
       matchesTab = !!char.isNew || (ageInDays >= -1 && ageInDays <= 7);
+    } else if (activeTab === 'BG' || activeTab === 'BL' || activeTab === 'Any-gender') {
+      matchesTab = hasCategory(char, activeTab);
     }
 
     return matchesSearch && matchesPrivacy && matchesTab;
@@ -490,36 +487,8 @@ export default function App() {
 
       {/* Upper Utility Navbar (Audio / Owner login) */}
       <nav className="w-full max-w-5xl mx-auto px-4 py-4 flex justify-between items-center z-20 relative">
-        {/* Left: Interactive Custom Music Box Radio */}
-        <div className="flex items-center gap-2">
-          <motion.button
-            whileHover={{ scale: 1.05 }}
-            whileTap={{ scale: 0.95 }}
-            onClick={handleMusicToggle}
-            className={`flex items-center gap-2 px-3 py-1.5 rounded-full border-2 text-xs font-bold transition-all cursor-pointer shadow-xs ${
-              isMusicOn
-                ? 'bg-pink-accent border-pink-dark text-white'
-                : 'bg-white border-pink-light text-pink-accent hover:border-pink-medium'
-            }`}
-          >
-            {isMusicOn ? (
-              <>
-                <Volume2 size={14} className="animate-bounce" />
-                <span>Hộp Nhạc: Bật</span>
-                <span className="flex gap-0.5 ml-1">
-                  <span className="w-1 h-2 bg-white animate-pulse"></span>
-                  <span className="w-1 h-3 bg-white animate-pulse delay-75"></span>
-                  <span className="w-1 h-1.5 bg-white animate-pulse delay-150"></span>
-                </span>
-              </>
-            ) : (
-              <>
-                <VolumeX size={14} />
-                <span>Hộp Nhạc: Tắt</span>
-              </>
-            )}
-          </motion.button>
-        </div>
+        {/* Left: Audio-only YouTube Music Box */}
+        <YouTubeMusicBox />
 
         {/* Right: Owner/Admin controls & Sharing */}
         <div className="flex items-center gap-2">
@@ -793,7 +762,7 @@ export default function App() {
               <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-pink-accent" size={16} />
               <input
                 type="text"
-                placeholder="Tìm kiếm gấu..."
+                placeholder="Tìm kiếm nhân vật..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-full pl-10 pr-4 py-2.5 border-2 border-pink-light rounded-full text-xs font-semibold text-stone-600 bg-pink-light/5 outline-none focus:border-pink-medium focus:bg-white transition-all"
@@ -860,6 +829,17 @@ export default function App() {
                   return !!char.isNew || (ageInDays >= 0 && ageInDays <= 30);
                 }).length})
               </button>
+              {(['BG', 'BL', 'Any-gender'] as CharacterCategory[]).map((cat) => (
+                <button
+                  key={cat}
+                  onClick={() => { playPop(); setActiveTab(cat); }}
+                  className={`px-4 py-1.5 rounded-full text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
+                    activeTab === cat ? 'bg-pink-dark text-white shadow-sm' : 'text-stone-500 hover:text-pink-dark'
+                  }`}
+                >
+                  {cat} ({characters.filter(char => hasCategory(char, cat)).length})
+                </button>
+              ))}
             </div>
           </div>
 
