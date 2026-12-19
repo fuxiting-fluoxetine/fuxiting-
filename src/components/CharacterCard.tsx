@@ -30,7 +30,7 @@ export default function CharacterCard({ character, isOwner, onDelete, onEdit, on
 
   const handleCopyShareLink = async () => {
     playPop();
-    const shareUrl = buildCharacterShareUrl(character.customLink, character.id);
+    const shareUrl = buildCharacterShareUrl(character.customLink, character.id, character.name);
     try {
       await navigator.clipboard.writeText(shareUrl);
     } catch {

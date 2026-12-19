@@ -417,7 +417,7 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
               <div className="flex gap-2">
                 <input
                   type="text"
-                  placeholder="Nhập mã liên kết (vd: tieu-bach) hoặc dán link..."
+                  placeholder="https://fuxiting-/chieu-ninh-cong-chua_GL.com"
                   value={customLink}
                   onChange={(e) => setCustomLink(e.target.value)}
                   className="flex-1 px-4 py-2.5 border-2 border-pink-light rounded-xl outline-none focus:border-pink-medium transition-colors text-xs font-medium text-stone-700 bg-pink-light/10"
@@ -427,7 +427,7 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
                   onClick={() => {
                     playPop();
                     const slug = slugifyCharacterName(name) || `nhan-vat-${Date.now().toString(36).slice(-4)}`;
-                    setCustomLink(slug);
+                    setCustomLink(`https://fuxiting-/${slug}.com`);
                   }}
                   className="px-3 py-2 bg-pink-light hover:bg-pink-medium text-pink-dark hover:text-white rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
                 >
@@ -437,13 +437,13 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
               {(customLink.trim() || editingCharacter?.id) && (
                 <div className="mt-2 flex items-center justify-between gap-2 bg-pink-light/15 border border-pink-light rounded-xl px-3 py-2">
                   <span className="text-[11px] text-stone-600 font-medium truncate">
-                    {buildCharacterShareUrl(customLink, editingCharacter?.id)}
+                    {buildCharacterShareUrl(customLink, editingCharacter?.id, name)}
                   </span>
                   <button
                     type="button"
                     onClick={() => {
                       playPop();
-                      const url = buildCharacterShareUrl(customLink, editingCharacter?.id);
+                      const url = buildCharacterShareUrl(customLink, editingCharacter?.id, name);
                       navigator.clipboard?.writeText(url);
                       setCopiedLink(true);
                       setTimeout(() => setCopiedLink(false), 2000);

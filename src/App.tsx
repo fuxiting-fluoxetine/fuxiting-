@@ -96,22 +96,6 @@ export default function App() {
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingCharacter, setEditingCharacter] = useState<Character | null>(null);
 
-  // --- Shared Character Link State (?char=...) ---
-  const [sharedCharParam, setSharedCharParam] = useState<string | null>(() => {
-    if (typeof window === 'undefined') return null;
-    return new URLSearchParams(window.location.search).get('char');
-  });
-
-  const clearSharedCharParam = () => {
-    playPop();
-    setSharedCharParam(null);
-    if (typeof window !== 'undefined') {
-      const url = new URL(window.location.href);
-      url.searchParams.delete('char');
-      window.history.replaceState({}, '', url.pathname + url.search);
-    }
-  };
-
   // --- Sync Guest Nominations from localStorage to Firestore ---
   const syncNominations = async (userId: string) => {
     try {
@@ -391,10 +375,6 @@ export default function App() {
 
   // --- Filtered and Sorted Characters ---
   const filteredCharacters = characters.filter(char => {
-    if (sharedCharParam) {
-      return char.id === sharedCharParam || char.customLink === sharedCharParam;
-    }
-
     // Search match across multiple fields
     const tagsString = Array.isArray(char.tags) ? char.tags.join(' ') : '';
     const categoriesString = Array.isArray(char.categories) ? char.categories.join(' ') : '';
@@ -840,20 +820,6 @@ export default function App() {
 
       {/* Grid of Characters */}
       <main className="w-full max-w-4xl mx-auto px-4 z-10 relative">
-        {sharedCharParam && (
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-2 bg-white/95 border-2 border-pink-medium rounded-2xl px-4 py-2.5 shadow-xs">
-            <span className="text-xs font-bold text-pink-dark">
-              Đang hiển thị nhân vật từ liên kết được chia sẻ
-            </span>
-            <button
-              type="button"
-              onClick={clearSharedCharParam}
-              className="px-3 py-1 bg-pink-light hover:bg-pink-medium text-pink-dark hover:text-white rounded-full text-xs font-bold transition-colors cursor-pointer"
-            >
-              Xem tất cả nhân vật
-            </button>
-          </div>
-        )}
         <AnimatePresence mode="popLayout">
           {sortedCharacters.length === 0 ? (
             <motion.div
