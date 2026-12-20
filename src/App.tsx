@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
+import { X } from 'lucide-react';
 
 import { Character, CharacterCategory } from './types';
 import { fetchCharacters, saveCharacter, updateCharacter, deleteCharacter } from './utils/api';
@@ -118,7 +119,45 @@ export default function App() {
 
   // --- Shared Character Hash Routing (#/character-key) ---
   const [sharedCharKey, setSharedCharKey] = useState<string | null>(() => getHashCharacterKey());
+  const [highlightedCharId, setHighlightedCharId] = useState<string | null>(null);
+  const toolbarRef = React.useRef<HTMLDivElement>(null);
   const characterGridRef = React.useRef<HTMLElement>(null);
+  const cardRefs = React.useRef<Record<string, HTMLDivElement | null>>({});
+  const scrollTimeoutRef = React.useRef<number | null>(null);
+  const highlightTimeoutRef = React.useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (scrollTimeoutRef.current) window.clearTimeout(scrollTimeoutRef.current);
+      if (highlightTimeoutRef.current) window.clearTimeout(highlightTimeoutRef.current);
+    };
+  }, []);
+
+  const scheduleScrollToElement = (
+    getTarget: () => HTMLElement | null,
+    block: ScrollLogicalPosition = 'start'
+  ) => {
+    if (scrollTimeoutRef.current) {
+      window.clearTimeout(scrollTimeoutRef.current);
+    }
+    scrollTimeoutRef.current = window.setTimeout(() => {
+      window.requestAnimationFrame(() => {
+        const el = getTarget();
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block });
+        }
+      });
+    }, 80);
+  };
+
+  const resetSharedCharRouting = () => {
+    if (sharedCharKey) {
+      setSharedCharKey(null);
+      if (typeof window !== 'undefined') {
+        window.history.replaceState({}, '', `${window.location.pathname}${window.location.search}`);
+      }
+    }
+  };
 
   useEffect(() => {
     const handleHashChange = () => {
@@ -841,19 +880,34 @@ export default function App() {
       {/* Main Beautiful Header with animated floating bear */}
       <BearHeader
         characters={characters}
-        onSelectCharacter={(name) => {
+        onSelectCharacter={(selectedChar) => {
           if (!user) {
             requireAuth();
             return;
           }
-          setSearchQuery(name);
+          resetSharedCharRouting();
+          setActiveTab('all');
+          setFilterPrivacy('all');
+          setSearchQuery(selectedChar.name);
+          setHighlightedCharId(selectedChar.id);
+          if (highlightTimeoutRef.current) {
+            window.clearTimeout(highlightTimeoutRef.current);
+          }
+          highlightTimeoutRef.current = window.setTimeout(() => {
+            setHighlightedCharId(null);
+          }, 2400);
+          showToast(`Đã chuyển đến nhân vật: ${selectedChar.name}`);
+          scheduleScrollToElement(
+            () => cardRefs.current[selectedChar.id] || characterGridRef.current,
+            'center'
+          );
         }}
         user={user}
         onRequireAuth={() => requireAuth()}
       />
 
       {/* Content Toolbar (Search bar + Filters + Add button) */}
-      <div className="w-full max-w-4xl mx-auto px-4 mb-8 z-10 relative">
+      <div ref={toolbarRef} className="w-full max-w-4xl mx-auto px-4 mb-8 z-10 relative scroll-mt-4">
         <div className="bg-white/95 backdrop-blur-xs p-5 rounded-[28px] border-2 border-pink-light shadow-md flex flex-col gap-4">
           
           {/* Top Row: Search and Privacy/Sort controls */}
@@ -865,8 +919,23 @@ export default function App() {
                 placeholder="Tìm kiếm nhân vật..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full px-4 py-2.5 border-2 border-pink-light rounded-full text-xs font-semibold text-stone-600 bg-pink-light/5 outline-none focus:border-pink-medium focus:bg-white transition-all"
+                className="w-full pl-4 pr-9 py-2.5 border-2 border-pink-light rounded-full text-xs font-semibold text-stone-600 bg-pink-light/5 outline-none focus:border-pink-medium focus:bg-white transition-all"
               />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    playPop();
+                    setSearchQuery('');
+                    setHighlightedCharId(null);
+                  }}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-stone-400 hover:text-pink-dark hover:bg-pink-light/40 transition-colors cursor-pointer"
+                  title="Xóa từ khóa tìm kiếm"
+                  aria-label="Xóa từ khóa tìm kiếm"
+                >
+                  <X size={14} />
+                </button>
+              )}
             </div>
 
             {/* Secondary Controls: Privacy Dropdown */}
@@ -1016,6 +1085,14 @@ export default function App() {
                   character={char}
                   isOwner={effectiveIsOwner}
                   isAuthenticated={!!user}
+                  isHighlighted={highlightedCharId === char.id}
+                  cardRef={(el) => {
+                    if (el) {
+                      cardRefs.current[char.id] = el;
+                    } else {
+                      delete cardRefs.current[char.id];
+                    }
+                  }}
                   onRequireAuth={() => requireAuth()}
                   onDelete={handleDeleteRequest}
                   onEdit={handleEditRequest}
@@ -1025,7 +1102,16 @@ export default function App() {
                       requireAuth();
                       return;
                     }
+                    resetSharedCharRouting();
+                    setActiveTab('all');
+                    setFilterPrivacy('all');
+                    setHighlightedCharId(null);
                     setSearchQuery(tag);
+                    showToast(`Đang lọc theo hashtag: ${tag}`);
+                    scheduleScrollToElement(
+                      () => toolbarRef.current || characterGridRef.current,
+                      'start'
+                    );
                   }}
                   onCopyLink={(charName) => showToast(`Đã sao chép liên kết nhân vật ${charName}!`)}
                   onOpenComments={(selectedChar) => {

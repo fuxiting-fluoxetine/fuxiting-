@@ -8,7 +8,7 @@ import { Character } from '../types';
 
 interface BearHeaderProps {
   characters: Character[];
-  onSelectCharacter?: (name: string) => void;
+  onSelectCharacter?: (character: Character) => void;
   user?: any;
   onRequireAuth?: () => void;
 }
@@ -142,9 +142,7 @@ export default function BearHeader({ characters, onSelectCharacter, user, onRequ
       onRequireAuth?.();
       return;
     }
-    onSelectCharacter?.(char.name);
-    setToastMessage(`Đã tìm kiếm chú gấu: ${char.name}`);
-    setTimeout(() => setToastMessage(null), 2500);
+    onSelectCharacter?.(char);
   };
 
   return (
