@@ -16,6 +16,7 @@ import {
 } from './utils/api';
 import BearHeader from './components/BearHeader';
 import CharacterCard from './components/CharacterCard';
+import CharacterDetailModal from './components/CharacterDetailModal';
 import AddCharacterModal from './components/AddCharacterModal';
 import CommentsModal from './components/CommentsModal';
 import YouTubeMusicBox from './components/YouTubeMusicBox';
@@ -238,10 +239,37 @@ export default function App() {
   // --- Modal & Editing States ---
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingCharacter, setEditingCharacter] = useState<Character | null>(null);
+  const [activeDetailChar, setActiveDetailChar] = useState<Character | null>(null);
   const [activeCommentChar, setActiveCommentChar] = useState<Character | null>(null);
+  const [underlinedCharId, setUnderlinedCharId] = useState<string | null>(null);
+  const underlineTimeoutRef = React.useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (underlineTimeoutRef.current) window.clearTimeout(underlineTimeoutRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    setActiveDetailChar((prev) => {
+      if (!prev) return null;
+      return characters.find((c) => c.id === prev.id) || null;
+    });
+  }, [characters]);
   const effectiveIsOwner = isOwner;
   const isAuthenticated = !!user || effectiveIsOwner;
   const activeViewerId = effectiveIsOwner ? OWNER_UID : (user?.uid || '');
+
+  const flashNameUnderline = (charId: string) => {
+    if (!charId) return;
+    setUnderlinedCharId(charId);
+    if (underlineTimeoutRef.current) {
+      window.clearTimeout(underlineTimeoutRef.current);
+    }
+    underlineTimeoutRef.current = window.setTimeout(() => {
+      setUnderlinedCharId((prev) => (prev === charId ? null : prev));
+    }, 1500);
+  };
   const activeViewerName = effectiveIsOwner ? ownerProfile.username : (user?.displayName || '');
   const activeViewerAvatar = effectiveIsOwner
     ? ownerProfile.avatarUrl
@@ -311,6 +339,21 @@ export default function App() {
     const lastVisited = visitThrottleRef.current.get(char.id) || 0;
     if (now - lastVisited < 20000) return;
     visitThrottleRef.current.set(char.id, now);
+
+    // Increment persistent view count (visible via eye icon to both owner & guests)
+    setCharacters((prev) =>
+      prev.map((c) =>
+        c.id === char.id ? { ...c, viewsCount: (c.viewsCount || 0) + 1 } : c
+      )
+    );
+    setDoc(
+      doc(db, 'characters', char.id),
+      { viewsCount: increment(1) },
+      { merge: true }
+    ).catch((err) => {
+      console.error('Failed to increment character viewsCount', err);
+    });
+
     createOwnerNotification({
       type: 'character_visit',
       actorId: user.uid,
@@ -323,15 +366,27 @@ export default function App() {
     });
   };
 
+  const openCharacterDetail = (char: Character) => {
+    if (!isAuthenticated) {
+      requireAuth();
+      return;
+    }
+    flashNameUnderline(char.id);
+    setActiveDetailChar(char);
+    handleCharacterVisit(char);
+  };
+
   useEffect(() => {
-    if (!user || effectiveIsOwner || !sharedCharKey || characters.length === 0) return;
+    if (!isAuthenticated || !sharedCharKey || characters.length === 0) return;
     const matchedChar = characters.find((c) => matchesSharedCharacterKey(c, sharedCharKey));
     if (!matchedChar) return;
-    const visitKey = `${user.uid}:${sharedCharKey}:${matchedChar.id}`;
+    const visitKey = `${activeViewerId}:${sharedCharKey}:${matchedChar.id}`;
     if (sharedVisitNotifiedRef.current === visitKey) return;
     sharedVisitNotifiedRef.current = visitKey;
+    flashNameUnderline(matchedChar.id);
+    setActiveDetailChar(matchedChar);
     handleCharacterVisit(matchedChar);
-  }, [user, effectiveIsOwner, sharedCharKey, characters]);
+  }, [isAuthenticated, activeViewerId, effectiveIsOwner, sharedCharKey, characters]);
 
   const clearSharedCharKey = () => {
     playPop();
@@ -403,6 +458,7 @@ export default function App() {
   const handleUserLogout = async () => {
     playPop();
     await logOut();
+    setActiveDetailChar(null);
     setActiveCommentChar(null);
     setShowAddModal(false);
     setShowAdminLogin(false);
@@ -469,6 +525,7 @@ export default function App() {
     setIsOwner(false);
     safeRemoveItem(OWNER_SESSION_KEY);
     setShowAddModal(false);
+    setActiveDetailChar(null);
     setActiveCommentChar(null);
     showToast('Đã thoát chế độ Chủ sở hữu.');
   };
@@ -688,25 +745,48 @@ export default function App() {
     });
   };
 
+  const normalizeSearchText = (value: string) =>
+    (value || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd')
+      .replace(/[#_\-.,/]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
   // --- Filtered and Sorted Characters ---
   const filteredCharacters = characters.filter(char => {
     if (sharedCharKey) {
       return matchesSharedCharacterKey(char, sharedCharKey);
     }
 
-    // Search match across multiple fields
-    const tagsString = Array.isArray(char.tags) ? char.tags.join(' ') : '';
-    const categoriesString = Array.isArray(char.categories) ? char.categories.join(' ') : '';
-    const text = (
-      (char.name || '') + ' ' + 
-      (char.desc || '') + ' ' + 
-      (char.topic || '') + ' ' + 
-      (char.fullContent || '') + ' ' +
-      (char.customLink || '') + ' ' +
-      tagsString + ' ' +
-      categoriesString
-    ).toLowerCase();
-    const matchesSearch = text.includes(searchQuery.toLowerCase());
+    // Flexible search match across character info and tags (e.g. "#toxic_relationship" matches "toxic relationship")
+    const normalizedQuery = normalizeSearchText(searchQuery);
+    let matchesSearch = true;
+    if (normalizedQuery) {
+      const tagsString = Array.isArray(char.tags) ? char.tags.join(' ') : '';
+      const categoriesString = Array.isArray(char.categories) ? char.categories.join(' ') : '';
+      const rawHaystack = [
+        char.name || '',
+        char.shortDesc || '',
+        char.desc || '',
+        char.topic || '',
+        char.fullContent || '',
+        char.customLink || '',
+        tagsString,
+        categoriesString,
+      ].join(' ');
+      const normalizedHaystack = normalizeSearchText(rawHaystack);
+      const compactHaystack = normalizedHaystack.replace(/\s+/g, '');
+      const compactQuery = normalizedQuery.replace(/\s+/g, '');
+      const queryTokens = normalizedQuery.split(' ').filter(Boolean);
+
+      matchesSearch =
+        normalizedHaystack.includes(normalizedQuery) ||
+        compactHaystack.includes(compactQuery) ||
+        queryTokens.every((token) => normalizedHaystack.includes(token));
+    }
 
     // Privacy match
     const matchesPrivacy = 
@@ -1543,7 +1623,6 @@ export default function App() {
             setHighlightedCharId(null);
           }, 2400);
           showToast(`Đã chuyển đến nhân vật: ${selectedChar.name}`);
-          handleCharacterVisit(selectedChar);
           scheduleScrollToElement(
             () => cardRefs.current[selectedChar.id] || characterGridRef.current,
             'center'
@@ -1563,7 +1642,7 @@ export default function App() {
             <div className="relative w-full lg:max-w-md">
               <input
                 type="text"
-                placeholder="Tìm kiếm nhân vật..."
+                placeholder="Tìm kiếm nhân vật, tag"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-full pl-4 pr-9 py-2.5 border-2 border-pink-light rounded-full text-xs font-semibold text-stone-600 bg-pink-light/5 outline-none focus:border-pink-medium focus:bg-white transition-all"
@@ -1726,7 +1805,7 @@ export default function App() {
             </motion.div>
           ) : (
             <motion.div 
-              className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-6"
+              className="grid grid-cols-2 gap-3 sm:gap-4"
             >
               {sortedCharacters.map((char) => (
                 <CharacterCard
@@ -1735,6 +1814,7 @@ export default function App() {
                   isOwner={effectiveIsOwner}
                   isAuthenticated={isAuthenticated}
                   isHighlighted={highlightedCharId === char.id}
+                  isNameUnderlined={underlinedCharId === char.id}
                   cardRef={(el) => {
                     if (el) {
                       cardRefs.current[char.id] = el;
@@ -1743,9 +1823,16 @@ export default function App() {
                     }
                   }}
                   onRequireAuth={() => requireAuth()}
-                  onDelete={handleDeleteRequest}
-                  onEdit={handleEditRequest}
+                  onOpenDetail={openCharacterDetail}
                   onNominate={handleNominate}
+                  onOpenComments={(selectedChar) => {
+                    if (!isAuthenticated) {
+                      requireAuth();
+                      return;
+                    }
+                    setActiveCommentChar(selectedChar);
+                  }}
+                  onCopyLink={(charName) => showToast(`Đã sao chép liên kết nhân vật ${charName}!`)}
                   onTagClick={(tag) => {
                     if (!isAuthenticated) {
                       requireAuth();
@@ -1762,15 +1849,6 @@ export default function App() {
                       'start'
                     );
                   }}
-                  onCopyLink={(charName) => showToast(`Đã sao chép liên kết nhân vật ${charName}!`)}
-                  onOpenComments={(selectedChar) => {
-                    if (!isAuthenticated) {
-                      requireAuth();
-                      return;
-                    }
-                    setActiveCommentChar(selectedChar);
-                  }}
-                  onVisitCharacter={handleCharacterVisit}
                 />
               ))}
             </motion.div>
@@ -1810,6 +1888,34 @@ export default function App() {
         }}
         onSubmit={handleFormSubmit}
         editingCharacter={editingCharacter}
+      />
+
+      {/* Character Full Detail Modal (opening counts as a character visit) */}
+      <CharacterDetailModal
+        character={isAuthenticated ? activeDetailChar : null}
+        isOwner={effectiveIsOwner}
+        isAuthenticated={isAuthenticated}
+        onClose={() => setActiveDetailChar(null)}
+        onRequireAuth={() => requireAuth()}
+        onDelete={handleDeleteRequest}
+        onEdit={handleEditRequest}
+        onTagClick={(tag) => {
+          if (!isAuthenticated) {
+            requireAuth();
+            return;
+          }
+          resetSharedCharRouting();
+          setActiveTab('all');
+          setFilterPrivacy('all');
+          setHighlightedCharId(null);
+          setSearchQuery(tag);
+          showToast(`Đang lọc theo hashtag: ${tag}`);
+          scheduleScrollToElement(
+            () => toolbarRef.current || characterGridRef.current,
+            'start'
+          );
+        }}
+        onCopyLink={(charName) => showToast(`Đã sao chép liên kết nhân vật ${charName}!`)}
       />
 
       {/* Comments Modal */}

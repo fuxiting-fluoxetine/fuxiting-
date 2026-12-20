@@ -30,6 +30,7 @@ export interface Character {
   recommendations?: number;
   nominations?: number;
   commentsCount?: number;
+  viewsCount?: number;
 }
 
 export interface CharacterComment {

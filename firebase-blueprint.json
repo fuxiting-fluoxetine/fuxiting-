@@ -60,6 +60,7 @@
         "createdAt": { "type": "string" },
         "nominations": { "type": "number" },
         "commentsCount": { "type": "number" },
+        "viewsCount": { "type": "number" },
         "extraLinks": { "type": "array" }
       },
       "required": ["name", "privacy", "createdAt"]
