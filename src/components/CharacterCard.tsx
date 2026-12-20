@@ -1,9 +1,10 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Share2, Copy, Check, MessageCircle } from 'lucide-react';
+import { Share2, Copy, Check, MessageCircle, Volume2, VolumeX, Loader2 } from 'lucide-react';
 import { Character } from '../types';
 import { playPop, playUnlock, playError } from '../utils/audio';
 import { buildCharacterWebUrl } from '../utils/characterLink';
+import { PLOT_VOICE_EVENT, splitPlotIntoChunks, playVerbatimVietnameseTtsChunk } from '../utils/plotVoice';
 
 interface CharacterCardProps {
   key?: string | number;
@@ -31,8 +32,35 @@ export default function CharacterCard({ character, isOwner, isAuthenticated, onR
   const [imgError, setImgError] = useState(false);
   const [copiedShareLink, setCopiedShareLink] = useState(false);
   const [showShareBox, setShowShareBox] = useState(false);
+  const [voiceStatus, setVoiceStatus] = useState<'closed' | 'loading' | 'playing'>('closed');
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const isVoiceActiveRef = useRef(false);
 
   const shareWebUrl = buildCharacterWebUrl(character);
+
+  const stopVoicePlayback = useCallback(() => {
+    isVoiceActiveRef.current = false;
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+    if (audioRef.current) {
+      audioRef.current.onended = null;
+      audioRef.current.onerror = null;
+      audioRef.current.pause();
+      audioRef.current.src = '';
+      audioRef.current = null;
+    }
+    if (audioCtxRef.current) {
+      const ctx = audioCtxRef.current;
+      audioCtxRef.current = null;
+      ctx.close().catch(() => undefined);
+    }
+    setVoiceStatus('closed');
+  }, []);
 
   const copyShareUrlToClipboard = async () => {
     try {
@@ -59,8 +87,96 @@ export default function CharacterCard({ character, isOwner, isAuthenticated, onR
       setShowShareBox(false);
       setIsExpanded(false);
       setIsDeleting(false);
+      stopVoicePlayback();
     }
-  }, [isAuthenticated]);
+  }, [isAuthenticated, stopVoicePlayback]);
+
+  useEffect(() => {
+    const handleOtherVoiceStart = (event: Event) => {
+      const customEvent = event as CustomEvent<{ characterId: string }>;
+      if (customEvent.detail?.characterId !== character.id) {
+        stopVoicePlayback();
+      }
+    };
+    window.addEventListener(PLOT_VOICE_EVENT, handleOtherVoiceStart);
+    return () => {
+      window.removeEventListener(PLOT_VOICE_EVENT, handleOtherVoiceStart);
+      stopVoicePlayback();
+    };
+  }, [character.id, stopVoicePlayback]);
+
+  const handleToggleVoice = async () => {
+    playPop();
+    if (!isAuthenticated) {
+      onRequireAuth();
+      return;
+    }
+
+    if (voiceStatus !== 'closed') {
+      stopVoicePlayback();
+      return;
+    }
+
+    const plotText = (character.fullContent || character.desc || '').trim();
+    if (!plotText) {
+      setVoiceError('Nhân vật này chưa có nội dung cuộc đời để đọc.');
+      setTimeout(() => setVoiceError(null), 3000);
+      return;
+    }
+
+    window.dispatchEvent(
+      new CustomEvent(PLOT_VOICE_EVENT, { detail: { characterId: character.id } })
+    );
+
+    const chunks = splitPlotIntoChunks(plotText, 1200);
+    if (chunks.length === 0) return;
+
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    isVoiceActiveRef.current = true;
+    setVoiceError(null);
+    setVoiceStatus('loading');
+
+    const player = new Audio();
+    audioRef.current = player;
+
+    const AudioCtxClass =
+      typeof window !== 'undefined'
+        ? window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+        : undefined;
+    const audioCtx = AudioCtxClass ? new AudioCtxClass({ sampleRate: 24000 }) : null;
+    audioCtxRef.current = audioCtx;
+
+    try {
+      for (let i = 0; i < chunks.length; i++) {
+        if (!isVoiceActiveRef.current || controller.signal.aborted) break;
+
+        await playVerbatimVietnameseTtsChunk(chunks[i], {
+          signal: controller.signal,
+          audioEl: player,
+          audioCtx,
+          onPlayingStart: () => {
+            if (isVoiceActiveRef.current && !controller.signal.aborted) {
+              setVoiceStatus('playing');
+            }
+          },
+        });
+      }
+
+      if (isVoiceActiveRef.current) {
+        stopVoicePlayback();
+      }
+    } catch (err: any) {
+      if (err?.name === 'AbortError' || !isVoiceActiveRef.current) {
+        return;
+      }
+      console.error('AI Voice error:', err);
+      stopVoicePlayback();
+      playError();
+      setVoiceError(err?.message || 'Không thể phát giọng đọc AI lúc này!');
+      setTimeout(() => setVoiceError(null), 6000);
+    }
+  };
 
   const handleShareButtonClick = async () => {
     playPop();
@@ -259,7 +375,52 @@ export default function CharacterCard({ character, isOwner, isAuthenticated, onR
               </motion.div>
             )}
           </AnimatePresence>
+
+          {/* AI Voice Speaker Icon near Character Image (Closed by default) */}
+          {(character.fullContent || character.desc) && (
+            <motion.button
+              whileHover={{ scale: 1.06 }}
+              whileTap={{ scale: 0.94 }}
+              type="button"
+              onClick={handleToggleVoice}
+              className={`absolute bottom-2.5 right-2.5 z-20 flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border text-[11px] font-bold shadow-md backdrop-blur-sm transition-all cursor-pointer ${
+                voiceStatus === 'closed'
+                  ? 'bg-white/90 hover:bg-pink-light text-stone-500 hover:text-pink-dark border-pink-light'
+                  : voiceStatus === 'loading'
+                    ? 'bg-pink-light/95 text-pink-dark border-pink-medium'
+                    : 'bg-pink-dark text-white border-pink-dark'
+              }`}
+              title={
+                voiceStatus === 'closed'
+                  ? 'Mở AI Voice đọc cuộc đời nhân vật'
+                  : voiceStatus === 'loading'
+                    ? 'Đang tạo giọng đọc AI...'
+                    : 'Đang đọc - Nhấn để tắt'
+              }
+              aria-label={voiceStatus === 'closed' ? 'Mở AI Voice đọc cốt truyện' : 'Tắt AI Voice'}
+            >
+              {voiceStatus === 'loading' ? (
+                <>
+                  <Loader2 size={14} className="animate-spin" />
+                  <span>Đang tải...</span>
+                </>
+              ) : voiceStatus === 'playing' ? (
+                <>
+                  <Volume2 size={14} className="animate-pulse" />
+                  <span>Đang đọc</span>
+                </>
+              ) : (
+                <VolumeX size={15} />
+              )}
+            </motion.button>
+          )}
         </div>
+
+        {voiceError && (
+          <div className="bg-red-50 border border-red-200 text-red-500 text-[10px] font-semibold rounded-xl px-2.5 py-1.5 text-center">
+            {voiceError}
+          </div>
+        )}
 
         {/* Content & Descriptions depending on locked state */}
         <div className="flex flex-col gap-2.5 min-h-[140px] justify-start text-xs">
