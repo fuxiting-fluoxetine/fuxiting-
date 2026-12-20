@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Link as LinkIcon } from 'lucide-react';
+import { Link as LinkIcon, SkipBack, SkipForward, X } from 'lucide-react';
 import { playPop, playSuccess, playError } from '../utils/audio';
 
 declare global {
@@ -12,44 +12,79 @@ declare global {
 
 const STORAGE_KEY = 'pink_bear_yt_music_url';
 
-export function extractYouTubeVideoId(input: string): string | null {
+export interface YouTubeSource {
+  videoId: string | null;
+  playlistId: string | null;
+  startIndex: number;
+}
+
+export function extractYouTubeSource(input: string): YouTubeSource | null {
   const trimmed = input.trim();
   if (!trimmed) return null;
 
   // Raw 11-character YouTube video ID
   if (/^[a-zA-Z0-9_-]{11}$/.test(trimmed)) {
-    return trimmed;
+    return { videoId: trimmed, playlistId: null, startIndex: 0 };
   }
+
+  // Raw YouTube playlist ID (PL..., OLAK5uy_..., UU..., FL..., RD...)
+  if (/^(PL|OLAK5uy_|UU|FL|RD)[a-zA-Z0-9_-]{8,}$/.test(trimmed)) {
+    return { videoId: null, playlistId: trimmed, startIndex: 0 };
+  }
+
+  let videoId: string | null = null;
+  let playlistId: string | null = null;
+  let startIndex = 0;
 
   try {
     const normalized = trimmed.startsWith('http') ? trimmed : `https://${trimmed}`;
     const url = new URL(normalized);
     const host = url.hostname.replace(/^www\./, '');
 
-    if (host === 'youtu.be') {
-      const id = url.pathname.split('/').filter(Boolean)[0];
-      return id && /^[a-zA-Z0-9_-]{11}$/.test(id) ? id : null;
+    const listParam = url.searchParams.get('list');
+    if (listParam && /^[a-zA-Z0-9_-]{10,}$/.test(listParam)) {
+      playlistId = listParam;
     }
 
-    if (host === 'youtube.com' || host === 'm.youtube.com' || host === 'music.youtube.com' || host === 'youtube-nocookie.com') {
+    const indexParam = Number(url.searchParams.get('index'));
+    if (!Number.isNaN(indexParam) && indexParam > 0) {
+      startIndex = Math.floor(indexParam - 1);
+    }
+
+    if (host === 'youtu.be') {
+      const id = url.pathname.split('/').filter(Boolean)[0];
+      if (id && /^[a-zA-Z0-9_-]{11}$/.test(id)) {
+        videoId = id;
+      }
+    } else if (
+      host === 'youtube.com' ||
+      host === 'm.youtube.com' ||
+      host === 'music.youtube.com' ||
+      host === 'youtube-nocookie.com'
+    ) {
       const vParam = url.searchParams.get('v');
       if (vParam && /^[a-zA-Z0-9_-]{11}$/.test(vParam)) {
-        return vParam;
-      }
-
-      const parts = url.pathname.split('/').filter(Boolean);
-      if (parts.length >= 2 && ['shorts', 'embed', 'live', 'v'].includes(parts[0])) {
-        const id = parts[1];
-        return id && /^[a-zA-Z0-9_-]{11}$/.test(id) ? id : null;
+        videoId = vParam;
+      } else {
+        const parts = url.pathname.split('/').filter(Boolean);
+        if (parts.length >= 2 && ['shorts', 'embed', 'live', 'v'].includes(parts[0])) {
+          const id = parts[1];
+          if (id && /^[a-zA-Z0-9_-]{11}$/.test(id)) {
+            videoId = id;
+          }
+        }
       }
     }
   } catch {
-    // Fallback regex
-    const match = trimmed.match(/(?:v=|youtu\.be\/|shorts\/|embed\/|live\/)([a-zA-Z0-9_-]{11})/);
-    if (match && match[1]) return match[1];
+    const videoMatch = trimmed.match(/(?:v=|youtu\.be\/|shorts\/|embed\/|live\/)([a-zA-Z0-9_-]{11})/);
+    if (videoMatch && videoMatch[1]) videoId = videoMatch[1];
+
+    const listMatch = trimmed.match(/[?&]list=([a-zA-Z0-9_-]{10,})/);
+    if (listMatch && listMatch[1]) playlistId = listMatch[1];
   }
 
-  return null;
+  if (!videoId && !playlistId) return null;
+  return { videoId, playlistId, startIndex };
 }
 
 let ytApiLoadingPromise: Promise<void> | null = null;
@@ -97,7 +132,7 @@ export default function YouTubeMusicBox({ isAuthenticated, onRequireAuth }: YouT
 
   const playerRef = useRef<any>(null);
   const containerRef = useRef<HTMLDivElement>(null);
-  const activeVideoId = extractYouTubeVideoId(savedUrl);
+  const activeSource = extractYouTubeSource(savedUrl);
 
   const destroyPlayer = () => {
     if (playerRef.current && typeof playerRef.current.destroy === 'function') {
@@ -110,43 +145,31 @@ export default function YouTubeMusicBox({ isAuthenticated, onRequireAuth }: YouT
     }
   };
 
-  const initAndPlayVideo = async (videoId: string, autoPlay: boolean) => {
+  const initAndPlaySource = async (source: YouTubeSource, autoPlay: boolean) => {
     await loadYouTubeIframeAPI();
     if (!containerRef.current || !window.YT?.Player) return;
 
-    if (playerRef.current && typeof playerRef.current.loadVideoById === 'function') {
-      if (autoPlay) {
-        playerRef.current.loadVideoById({ videoId });
-        setIsPlaying(true);
-      } else {
-        playerRef.current.cueVideoById({ videoId });
-        setIsPlaying(false);
-      }
-      return;
-    }
-
     destroyPlayer();
 
-    // Create a fresh target div inside containerRef because YT.Player replaces the target element with an iframe
     const target = document.createElement('div');
     containerRef.current.innerHTML = '';
     containerRef.current.appendChild(target);
 
-    playerRef.current = new window.YT.Player(target, {
+    const playerVars: Record<string, any> = {
+      autoplay: autoPlay ? 1 : 0,
+      controls: 0,
+      disablekb: 1,
+      fs: 0,
+      loop: 1,
+      playsinline: 1,
+      modestbranding: 1,
+      rel: 0,
+    };
+
+    const playerConfig: Record<string, any> = {
       height: '1',
       width: '1',
-      videoId,
-      playerVars: {
-        autoplay: autoPlay ? 1 : 0,
-        controls: 0,
-        disablekb: 1,
-        fs: 0,
-        loop: 1,
-        playlist: videoId,
-        playsinline: 1,
-        modestbranding: 1,
-        rel: 0,
-      },
+      playerVars,
       events: {
         onReady: (event: any) => {
           event.target.setVolume(70);
@@ -167,15 +190,31 @@ export default function YouTubeMusicBox({ isAuthenticated, onRequireAuth }: YouT
         },
         onError: () => {
           setIsPlaying(false);
-          setErrorMsg('Không phát được âm thanh từ link YouTube này (có thể video bị chặn nhúng).');
+          setErrorMsg('Không phát được âm thanh từ link YouTube này (có thể video/playlist bị chặn nhúng).');
         },
       },
-    });
+    };
+
+    if (source.playlistId) {
+      playerVars.listType = 'playlist';
+      playerVars.list = source.playlistId;
+      if (source.startIndex > 0) {
+        playerVars.index = source.startIndex;
+      }
+      if (source.playlistId.startsWith('RD') && source.videoId) {
+        playerConfig.videoId = source.videoId;
+      }
+    } else if (source.videoId) {
+      playerConfig.videoId = source.videoId;
+      playerVars.playlist = source.videoId;
+    }
+
+    playerRef.current = new window.YT.Player(target, playerConfig);
   };
 
   useEffect(() => {
-    if (activeVideoId) {
-      initAndPlayVideo(activeVideoId, false);
+    if (activeSource) {
+      initAndPlaySource(activeSource, false);
     }
     return () => {
       destroyPlayer();
@@ -202,28 +241,39 @@ export default function YouTubeMusicBox({ isAuthenticated, onRequireAuth }: YouT
       onRequireAuth();
       return;
     }
-    if (!activeVideoId) {
+    if (!activeSource) {
       setErrorMsg(null);
       setInputUrl(savedUrl);
       setIsOpen(true);
       return;
     }
 
+    if (isPlaying) {
+      try {
+        playerRef.current?.pauseVideo?.();
+      } catch {
+        // ignore
+      }
+      setIsPlaying(false);
+      setIsOpen(false);
+      return;
+    }
+
+    // Resume existing track AND show link input popover with X close button
+    setErrorMsg(null);
+    setInputUrl(savedUrl);
+    setIsOpen(true);
+
     if (!playerRef.current) {
-      await initAndPlayVideo(activeVideoId, true);
+      await initAndPlaySource(activeSource, true);
       return;
     }
 
     try {
-      if (isPlaying) {
-        playerRef.current.pauseVideo();
-        setIsPlaying(false);
-      } else {
-        playerRef.current.playVideo();
-        setIsPlaying(true);
-      }
+      playerRef.current.playVideo();
+      setIsPlaying(true);
     } catch {
-      await initAndPlayVideo(activeVideoId, true);
+      await initAndPlaySource(activeSource, true);
     }
   };
 
@@ -234,10 +284,12 @@ export default function YouTubeMusicBox({ isAuthenticated, onRequireAuth }: YouT
       return;
     }
     setErrorMsg(null);
-    const videoId = extractYouTubeVideoId(inputUrl);
-    if (!videoId) {
+    const parsedSource = extractYouTubeSource(inputUrl);
+    if (!parsedSource) {
       playError();
-      setErrorMsg('Link YouTube chưa hợp lệ! Hãy dán link dạng youtube.com/watch?v=... hoặc youtu.be/...');
+      setErrorMsg(
+        'Link YouTube chưa hợp lệ! Hãy dán link video (youtube.com/watch?v=..., youtu.be/...) hoặc playlist (youtube.com/playlist?list=...).'
+      );
       return;
     }
 
@@ -250,7 +302,7 @@ export default function YouTubeMusicBox({ isAuthenticated, onRequireAuth }: YouT
       // ignore storage quota errors
     }
 
-    await initAndPlayVideo(videoId, true);
+    await initAndPlaySource(parsedSource, true);
     setIsOpen(false);
   };
 
@@ -272,6 +324,24 @@ export default function YouTubeMusicBox({ isAuthenticated, onRequireAuth }: YouT
     }
   };
 
+  const handleTrackStep = (direction: 'prev' | 'next') => {
+    playPop();
+    if (!isAuthenticated) {
+      onRequireAuth();
+      return;
+    }
+    if (!playerRef.current) return;
+    try {
+      if (direction === 'prev' && typeof playerRef.current.previousVideo === 'function') {
+        playerRef.current.previousVideo();
+      } else if (direction === 'next' && typeof playerRef.current.nextVideo === 'function') {
+        playerRef.current.nextVideo();
+      }
+    } catch {
+      // ignore
+    }
+  };
+
   return (
     <div className="relative flex items-center gap-1.5">
       {/* Hidden 1x1 audio-only YouTube player (no video visible) */}
@@ -281,7 +351,7 @@ export default function YouTubeMusicBox({ isAuthenticated, onRequireAuth }: YouT
         aria-hidden="true"
       />
 
-      {/* Main Play/Pause Pill */}
+      {/* Integrated Music Box + Link Icon Button */}
       <motion.button
         whileHover={{ scale: 1.05 }}
         whileTap={{ scale: 0.95 }}
@@ -292,42 +362,43 @@ export default function YouTubeMusicBox({ isAuthenticated, onRequireAuth }: YouT
             ? 'bg-pink-accent border-pink-dark text-white'
             : 'bg-white border-pink-light text-pink-accent hover:border-pink-medium'
         }`}
-        title={activeVideoId ? (isPlaying ? 'Tạm dừng nhạc YouTube' : 'Phát âm thanh YouTube') : 'Dán link nhạc YouTube'}
+        title={
+          activeSource
+            ? isPlaying
+              ? 'Tạm dừng nhạc YouTube'
+              : 'Phát tiếp nhạc & mở khung dẫn link YouTube'
+            : 'Dán link nhạc hoặc playlist YouTube'
+        }
       >
-        {isPlaying ? (
-          <span>Hộp Nhạc: Bật</span>
-        ) : (
-          <span>Hộp Nhạc: Tắt</span>
-        )}
+        <LinkIcon size={13} className="shrink-0" />
+        <span>{isPlaying ? 'Hộp Nhạc: Bật' : 'Hộp Nhạc: Tắt'}</span>
       </motion.button>
 
-      {/* Button to paste/change YouTube link */}
-      <motion.button
-        whileHover={{ scale: 1.05 }}
-        whileTap={{ scale: 0.95 }}
-        type="button"
-        onClick={() => {
-          playPop();
-          if (!isAuthenticated) {
-            onRequireAuth();
-            return;
-          }
-          setErrorMsg(null);
-          setInputUrl(savedUrl);
-          setIsOpen((prev) => !prev);
-        }}
-        className={`p-1.5 rounded-full border-2 text-xs font-bold transition-all cursor-pointer shadow-xs ${
-          isOpen || activeVideoId
-            ? 'bg-pink-light border-pink-medium text-pink-dark'
-            : 'bg-white border-pink-light text-pink-accent hover:border-pink-medium'
-        }`}
-        title="Dẫn link nhạc YouTube (chỉ lấy âm thanh)"
-        aria-label="Dẫn link nhạc YouTube"
-      >
-        <LinkIcon size={13} />
-      </motion.button>
+      {/* Playlist track controls */}
+      {activeSource?.playlistId && (
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => handleTrackStep('prev')}
+            className="p-1.5 rounded-full bg-white border-2 border-pink-light text-pink-dark hover:border-pink-medium hover:bg-pink-light/30 transition-all cursor-pointer shadow-xs"
+            title="Bài trước trong playlist"
+            aria-label="Bài trước trong playlist"
+          >
+            <SkipBack size={12} />
+          </button>
+          <button
+            type="button"
+            onClick={() => handleTrackStep('next')}
+            className="p-1.5 rounded-full bg-white border-2 border-pink-light text-pink-dark hover:border-pink-medium hover:bg-pink-light/30 transition-all cursor-pointer shadow-xs"
+            title="Bài tiếp theo trong playlist"
+            aria-label="Bài tiếp theo trong playlist"
+          >
+            <SkipForward size={12} />
+          </button>
+        </div>
+      )}
 
-      {/* Popover for pasting YouTube link */}
+      {/* Popover for pasting YouTube link with X close button */}
       <AnimatePresence>
         {isOpen && (
           <motion.div
@@ -337,8 +408,9 @@ export default function YouTubeMusicBox({ isAuthenticated, onRequireAuth }: YouT
             className="absolute top-full left-0 mt-2 w-72 sm:w-80 bg-white rounded-2xl border-2 border-pink-medium p-3.5 shadow-xl z-50"
           >
             <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-bold text-pink-dark">
-                Nhạc YouTube (chỉ âm thanh)
+              <span className="text-xs font-bold text-pink-dark flex items-center gap-1.5">
+                <LinkIcon size={13} />
+                <span>Nhạc &amp; Playlist YouTube</span>
               </span>
               <button
                 type="button"
@@ -346,9 +418,11 @@ export default function YouTubeMusicBox({ isAuthenticated, onRequireAuth }: YouT
                   playPop();
                   setIsOpen(false);
                 }}
-                className="text-stone-400 hover:text-pink-dark cursor-pointer px-1 text-xs font-bold"
+                className="p-1 rounded-full bg-pink-light/40 hover:bg-pink-light text-stone-500 hover:text-pink-dark cursor-pointer transition-colors"
+                title="Đóng khung link"
+                aria-label="Đóng khung link"
               >
-                Đóng
+                <X size={14} />
               </button>
             </div>
 
@@ -357,7 +431,7 @@ export default function YouTubeMusicBox({ isAuthenticated, onRequireAuth }: YouT
                 type="text"
                 value={inputUrl}
                 onChange={(e) => setInputUrl(e.target.value)}
-                placeholder="Dán link YouTube (youtube.com / youtu.be)..."
+                placeholder="Dán link video hoặc playlist YouTube..."
                 className="w-full px-3 py-2 border-2 border-pink-light rounded-xl text-xs font-medium text-stone-700 bg-pink-light/10 outline-none focus:border-pink-medium"
                 autoFocus
               />

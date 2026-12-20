@@ -1,60 +1,102 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
+import { doc, getDoc, updateDoc, writeBatch } from 'firebase/firestore';
+import { db } from './firebase';
+import { handleFirestoreError, OperationType } from './utils/api';
 import { safeGetItem, safeSetItem, safeRemoveItem } from './utils/storage';
+import { AVATAR_MAX_LENGTH, getAutoAvatarUrl } from './utils/avatar';
 
-// We'll create a fake User interface to match what the app expects
 export interface FakeUser {
   uid: string;
   displayName: string | null;
   email: string | null;
+  avatarUrl?: string | null;
 }
 
 interface StoredAccount {
   uid: string;
-  displayName: string;
+  email: string;
+  emailLower: string;
+  username: string;
+  usernameLower: string;
   passwordHash: string;
+  avatarUrl?: string;
+  createdAt: string;
+}
+
+export interface AuthPayload {
+  email: string;
+  username: string;
+  password: string;
+  avatarUrl?: string;
+}
+
+export interface LoginPayload {
+  identifier: string;
+  password: string;
 }
 
 interface FirebaseContextType {
   user: FakeUser | null;
   loading: boolean;
-  registerWithNickname: (nickname: string, password: string) => Promise<void>;
-  loginWithNickname: (nickname: string, password: string) => Promise<FakeUser>;
+  registerAccount: (payload: AuthPayload) => Promise<FakeUser>;
+  loginAccount: (payload: LoginPayload) => Promise<FakeUser>;
+  updateUserAvatar: (avatarUrl: string) => Promise<void>;
   logOut: () => Promise<void>;
 }
 
-const ACCOUNTS_STORAGE_KEY = 'pinkbear_accounts';
+const ACCOUNTS_STORAGE_KEY = 'pinkbear_accounts_v2';
 const CURRENT_USER_STORAGE_KEY = 'pinkbear_user';
 
-function buildNicknameUid(nickname: string): string {
-  const normalized = nickname
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/đ/g, 'd')
-    .replace(/Đ/g, 'D')
-    .replace(/[^a-zA-Z0-9]/g, '')
-    .toLowerCase();
-  return `user_${normalized || 'member'}`;
+export function validateEmailFormat(email: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+}
+
+export function validateUsernameFormat(username: string): boolean {
+  const trimmed = username.trim();
+  return trimmed.length >= 3 && trimmed.length <= 60;
+}
+
+export function validatePasswordFormat(password: string): boolean {
+  return password.length >= 6 && /[a-zA-Z]/.test(password) && /[0-9]/.test(password);
+}
+
+async function sha256Hex(input: string): Promise<string> {
+  if (typeof window !== 'undefined' && window.crypto?.subtle) {
+    const data = new TextEncoder().encode(input);
+    const digest = await window.crypto.subtle.digest('SHA-256', data);
+    return Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= ch + i;
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
 }
 
 async function hashPassword(password: string): Promise<string> {
-  if (typeof window !== 'undefined' && window.crypto?.subtle) {
-    const data = new TextEncoder().encode(password);
-    const digest = await window.crypto.subtle.digest('SHA-256', data);
-    const hex = Array.from(new Uint8Array(digest))
-      .map((b) => b.toString(16).padStart(2, '0'))
-      .join('');
-    return `sha256:${hex}`;
-  }
-
-  let hash = 0;
-  for (let i = 0; i < password.length; i++) {
-    hash = (hash << 5) - hash + password.charCodeAt(i);
-    hash |= 0;
-  }
-  return `fb:${hash}`;
+  const hex = await sha256Hex(password);
+  return `sha256:${hex}`;
 }
 
-function loadStoredAccounts(): Record<string, StoredAccount> {
+async function buildAccountDocId(emailLower: string): Promise<string> {
+  const hex = await sha256Hex(`email:${emailLower}`);
+  return `e_${hex.slice(0, 32)}`;
+}
+
+async function buildUsernameDocId(usernameLower: string): Promise<string> {
+  const hex = await sha256Hex(`username:${usernameLower}`);
+  return `u_${hex.slice(0, 32)}`;
+}
+
+function loadLocalAccounts(): Record<string, StoredAccount> {
   const raw = safeGetItem(ACCOUNTS_STORAGE_KEY);
   if (!raw) return {};
   try {
@@ -63,6 +105,12 @@ function loadStoredAccounts(): Record<string, StoredAccount> {
   } catch {
     return {};
   }
+}
+
+function saveLocalAccount(account: StoredAccount) {
+  const accounts = loadLocalAccounts();
+  accounts[account.uid] = account;
+  safeSetItem(ACCOUNTS_STORAGE_KEY, JSON.stringify(accounts));
 }
 
 const FirebaseContext = createContext<FirebaseContextType>({} as FirebaseContextType);
@@ -83,58 +131,211 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setLoading(false);
   }, []);
 
-  const registerWithNickname = async (nickname: string, password: string) => {
-    const uid = buildNicknameUid(nickname);
-    const accounts = loadStoredAccounts();
-    if (accounts[uid]) {
+  const registerAccount = async ({ email, username, password, avatarUrl }: AuthPayload): Promise<FakeUser> => {
+    const trimmedEmail = email.trim();
+    const emailLower = trimmedEmail.toLowerCase();
+    const trimmedUsername = username.trim();
+    const usernameLower = trimmedUsername.toLowerCase();
+
+    if (!validateEmailFormat(trimmedEmail)) {
+      throw new Error('INVALID_EMAIL');
+    }
+    if (!validateUsernameFormat(trimmedUsername)) {
+      throw new Error('INVALID_USERNAME');
+    }
+    if (!validatePasswordFormat(password)) {
+      throw new Error('INVALID_PASSWORD_FORMAT');
+    }
+
+    const [accountId, usernameDocId, passwordHash] = await Promise.all([
+      buildAccountDocId(emailLower),
+      buildUsernameDocId(usernameLower),
+      hashPassword(password),
+    ]);
+
+    // Check local cache first for immediate feedback
+    const localAccounts = loadLocalAccounts();
+    if (Object.values(localAccounts).some((acc) => acc.usernameLower === usernameLower)) {
+      throw new Error('USERNAME_EXISTS');
+    }
+    if (localAccounts[accountId]) {
       throw new Error('ACCOUNT_EXISTS');
     }
 
-    const passwordHash = await hashPassword(password);
-    accounts[uid] = {
-      uid,
-      displayName: nickname,
+    // Check Firestore for global uniqueness
+    let usernameSnap;
+    try {
+      usernameSnap = await getDoc(doc(db, 'usernames', usernameDocId));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.GET, `usernames/${usernameDocId}`);
+    }
+
+    let accountSnap;
+    try {
+      accountSnap = await getDoc(doc(db, 'accounts', accountId));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.GET, `accounts/${accountId}`);
+    }
+
+    if (usernameSnap.exists()) {
+      throw new Error('USERNAME_EXISTS');
+    }
+    if (accountSnap.exists()) {
+      throw new Error('ACCOUNT_EXISTS');
+    }
+
+    const createdAt = new Date().toISOString();
+    const resolvedAvatar =
+      typeof avatarUrl === 'string' && avatarUrl.length > 0 && avatarUrl.length <= AVATAR_MAX_LENGTH
+        ? avatarUrl
+        : getAutoAvatarUrl(trimmedUsername);
+
+    const newAccount: StoredAccount = {
+      uid: accountId,
+      email: trimmedEmail,
+      emailLower,
+      username: trimmedUsername,
+      usernameLower,
       passwordHash,
+      avatarUrl: resolvedAvatar,
+      createdAt,
     };
-    safeSetItem(ACCOUNTS_STORAGE_KEY, JSON.stringify(accounts));
+
+    try {
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'usernames', usernameDocId), {
+        uid: accountId,
+        username: trimmedUsername,
+        usernameLower,
+        createdAt,
+      });
+      batch.set(doc(db, 'accounts', accountId), newAccount);
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, `accounts/${accountId}`);
+    }
+
+    saveLocalAccount(newAccount);
 
     const newUser: FakeUser = {
-      uid,
-      displayName: nickname,
-      email: null,
+      uid: accountId,
+      displayName: trimmedUsername,
+      email: trimmedEmail,
+      avatarUrl: resolvedAvatar,
     };
     safeSetItem(CURRENT_USER_STORAGE_KEY, JSON.stringify(newUser));
     setUser(newUser);
+    return newUser;
   };
 
-  const loginWithNickname = async (nickname: string, password: string): Promise<FakeUser> => {
-    const trimmed = nickname.trim();
-    const uid = buildNicknameUid(trimmed);
-    const accounts = loadStoredAccounts();
+  const loginAccount = async ({ identifier, password }: LoginPayload): Promise<FakeUser> => {
+    const trimmedIdentifier = identifier.trim();
+    const identifierLower = trimmedIdentifier.toLowerCase();
+    const isEmailInput = validateEmailFormat(trimmedIdentifier);
+    const isUsernameInput = validateUsernameFormat(trimmedIdentifier);
 
-    const matchedAccount =
-      accounts[uid] ||
-      Object.values(accounts).find(
-        (acc) => acc.displayName.toLowerCase() === trimmed.toLowerCase()
-      );
+    if (!isEmailInput && !isUsernameInput) {
+      throw new Error('INVALID_IDENTIFIER');
+    }
+    if (!validatePasswordFormat(password)) {
+      throw new Error('INVALID_PASSWORD_FORMAT');
+    }
+
+    const passwordHash = await hashPassword(password);
+    const localAccounts = loadLocalAccounts();
+    let matchedAccount: StoredAccount | null = null;
+
+    if (isEmailInput) {
+      const accountId = await buildAccountDocId(identifierLower);
+      try {
+        const accountSnap = await getDoc(doc(db, 'accounts', accountId));
+        if (accountSnap.exists()) {
+          matchedAccount = accountSnap.data() as StoredAccount;
+        } else {
+          matchedAccount = localAccounts[accountId] || null;
+        }
+      } catch (error) {
+        handleFirestoreError(error, OperationType.GET, `accounts/${accountId}`);
+      }
+    } else {
+      const usernameDocId = await buildUsernameDocId(identifierLower);
+      let resolvedUid: string | null = null;
+      try {
+        const usernameSnap = await getDoc(doc(db, 'usernames', usernameDocId));
+        if (usernameSnap.exists()) {
+          const data = usernameSnap.data() as { uid?: string };
+          if (data?.uid) {
+            resolvedUid = data.uid;
+          }
+        }
+      } catch (error) {
+        handleFirestoreError(error, OperationType.GET, `usernames/${usernameDocId}`);
+      }
+
+      if (resolvedUid) {
+        try {
+          const accountSnap = await getDoc(doc(db, 'accounts', resolvedUid));
+          if (accountSnap.exists()) {
+            matchedAccount = accountSnap.data() as StoredAccount;
+          } else {
+            matchedAccount = localAccounts[resolvedUid] || null;
+          }
+        } catch (error) {
+          handleFirestoreError(error, OperationType.GET, `accounts/${resolvedUid}`);
+        }
+      } else {
+        matchedAccount =
+          Object.values(localAccounts).find((acc) => acc.usernameLower === identifierLower) || null;
+      }
+    }
 
     if (!matchedAccount) {
       throw new Error('ACCOUNT_NOT_FOUND');
     }
 
-    const passwordHash = await hashPassword(password);
     if (matchedAccount.passwordHash !== passwordHash) {
       throw new Error('INVALID_PASSWORD');
     }
 
+    saveLocalAccount(matchedAccount);
+
+    const resolvedAvatar =
+      matchedAccount.avatarUrl && matchedAccount.avatarUrl.length <= AVATAR_MAX_LENGTH
+        ? matchedAccount.avatarUrl
+        : getAutoAvatarUrl(matchedAccount.username);
+
     const loggedInUser: FakeUser = {
       uid: matchedAccount.uid,
-      displayName: matchedAccount.displayName,
-      email: null,
+      displayName: matchedAccount.username,
+      email: matchedAccount.email,
+      avatarUrl: resolvedAvatar,
     };
     safeSetItem(CURRENT_USER_STORAGE_KEY, JSON.stringify(loggedInUser));
     setUser(loggedInUser);
     return loggedInUser;
+  };
+
+  const updateUserAvatar = async (avatarUrl: string) => {
+    if (!user) return;
+    if (!avatarUrl || avatarUrl.length > AVATAR_MAX_LENGTH) {
+      throw new Error('AVATAR_TOO_LARGE');
+    }
+
+    try {
+      await updateDoc(doc(db, 'accounts', user.uid), { avatarUrl });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `accounts/${user.uid}`);
+    }
+
+    const localAccounts = loadLocalAccounts();
+    if (localAccounts[user.uid]) {
+      localAccounts[user.uid] = { ...localAccounts[user.uid], avatarUrl };
+      safeSetItem(ACCOUNTS_STORAGE_KEY, JSON.stringify(localAccounts));
+    }
+
+    const updatedUser: FakeUser = { ...user, avatarUrl };
+    safeSetItem(CURRENT_USER_STORAGE_KEY, JSON.stringify(updatedUser));
+    setUser(updatedUser);
   };
 
   const logOut = async () => {
@@ -143,7 +344,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   return (
-    <FirebaseContext.Provider value={{ user, loading, registerWithNickname, loginWithNickname, logOut }}>
+    <FirebaseContext.Provider value={{ user, loading, registerAccount, loginAccount, updateUserAvatar, logOut }}>
       {!loading && children}
     </FirebaseContext.Provider>
   );

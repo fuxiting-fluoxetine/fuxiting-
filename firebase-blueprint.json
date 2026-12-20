@@ -10,6 +10,34 @@
       },
       "required": ["uid"]
     },
+    "Account": {
+      "title": "Account",
+      "description": "Registered user account credentials and profile",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "emailLower": { "type": "string", "maxLength": 160 },
+        "username": { "type": "string", "minLength": 3, "maxLength": 60 },
+        "usernameLower": { "type": "string", "minLength": 3, "maxLength": 60 },
+        "passwordHash": { "type": "string", "maxLength": 128 },
+        "avatarUrl": { "type": "string", "maxLength": 45000 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["uid", "email", "emailLower", "username", "usernameLower", "passwordHash", "createdAt"]
+    },
+    "UsernameReservation": {
+      "title": "UsernameReservation",
+      "description": "Unique username reservation index",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "username": { "type": "string", "minLength": 3, "maxLength": 60 },
+        "usernameLower": { "type": "string", "minLength": 3, "maxLength": 60 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["uid", "username", "usernameLower", "createdAt"]
+    },
     "Nomination": {
       "title": "Nomination",
       "description": "Nomination record",
@@ -28,6 +56,7 @@
       "properties": {
         "name": { "type": "string", "maxLength": 100 },
         "privacy": { "type": "string", "enum": ["public", "private"] },
+        "passwordQuestion": { "type": "string", "maxLength": 300 },
         "createdAt": { "type": "string" },
         "nominations": { "type": "number" },
         "commentsCount": { "type": "number" },
@@ -37,26 +66,104 @@
     },
     "CharacterComment": {
       "title": "CharacterComment",
-      "description": "Comment on a character",
+      "description": "Comment or reply on a character",
       "type": "object",
       "properties": {
         "characterId": { "type": "string", "maxLength": 128 },
         "authorId": { "type": "string", "maxLength": 128 },
         "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "authorAvatar": { "type": "string", "maxLength": 45000 },
         "isOwnerAuthor": { "type": "boolean" },
         "content": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "parentId": { "type": "string", "maxLength": 128 },
+        "replyToCommentId": { "type": "string", "maxLength": 128 },
+        "replyToAuthorId": { "type": "string", "maxLength": 128 },
+        "replyToAuthorName": { "type": "string", "maxLength": 80 },
         "likes": { "type": "number" },
         "likedBy": { "type": "array" },
         "createdAt": { "type": "string", "maxLength": 64 },
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["characterId", "authorId", "authorName", "content", "likes", "likedBy", "createdAt"]
+    },
+    "GlobalNotification": {
+      "title": "GlobalNotification",
+      "description": "Broadcast announcement for newly posted characters and character link updates",
+      "type": "object",
+      "properties": {
+        "type": { "type": "string", "enum": ["new_character", "character_link_update"] },
+        "actorId": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "characterId": { "type": "string", "maxLength": 128 },
+        "characterName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["type", "actorId", "actorName", "message", "characterId", "characterName", "createdAt"]
+    },
+    "OwnerNotification": {
+      "title": "OwnerNotification",
+      "description": "Owner-targeted notification for character visits, nominations, and comment interactions",
+      "type": "object",
+      "properties": {
+        "type": { "type": "string", "enum": ["character_visit", "character_nomination", "comment_like", "comment_reply"] },
+        "actorId": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "characterId": { "type": "string", "maxLength": 128 },
+        "characterName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "commentId": { "type": "string", "maxLength": 128 },
+        "replyContent": { "type": "string", "maxLength": 300 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["type", "actorId", "actorName", "message", "characterId", "characterName", "read", "createdAt"]
+    },
+    "UserNotification": {
+      "title": "UserNotification",
+      "description": "User-targeted notification for comment likes and replies",
+      "type": "object",
+      "properties": {
+        "type": { "type": "string", "enum": ["comment_like", "comment_reply"] },
+        "recipientId": { "type": "string", "maxLength": 128 },
+        "actorId": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "isOwnerActor": { "type": "boolean" },
+        "message": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "characterId": { "type": "string", "maxLength": 128 },
+        "characterName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "commentId": { "type": "string", "maxLength": 128 },
+        "replyContent": { "type": "string", "maxLength": 300 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["type", "recipientId", "actorId", "actorName", "message", "characterId", "characterName", "commentId", "read", "createdAt"]
+    },
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "Public display name and avatar profile",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "avatarUrl": { "type": "string", "maxLength": 45000 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["uid", "displayName", "avatarUrl", "updatedAt"]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": "User",
       "description": "User profiles"
+    },
+    "/accounts/{accountId}": {
+      "schema": "Account",
+      "description": "Registered user accounts"
+    },
+    "/usernames/{usernameKey}": {
+      "schema": "UsernameReservation",
+      "description": "Unique username reservations"
     },
     "/nominations/{nominationId}": {
       "schema": "Nomination",
@@ -68,7 +175,23 @@
     },
     "/characters/{characterId}/comments/{commentId}": {
       "schema": "CharacterComment",
-      "description": "Comments for each character"
+      "description": "Comments and replies for each character"
+    },
+    "/notifications_global/{notifId}": {
+      "schema": "GlobalNotification",
+      "description": "Global upload and link update announcements"
+    },
+    "/owner_notifications/{notifId}": {
+      "schema": "OwnerNotification",
+      "description": "Notifications for website owner"
+    },
+    "/user_notifications/{recipientId}/items/{notifId}": {
+      "schema": "UserNotification",
+      "description": "Per-user comment like and reply notifications"
+    },
+    "/profiles/{profileId}": {
+      "schema": "PublicProfile",
+      "description": "Public display name and avatar profiles"
     }
   }
 }

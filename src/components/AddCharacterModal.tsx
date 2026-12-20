@@ -5,6 +5,7 @@ import { Character, CharacterCategory, CharacterExtraLink } from '../types';
 import { playPop, playSuccess } from '../utils/audio';
 import { getGoogleDriveDirectLink } from '../utils/drive';
 import { slugifyCharacterName, buildCharacterShareUrl } from '../utils/characterLink';
+import { normalizePasswordAnswer } from '../utils/passwordAnswer';
 
 const MIN_ANY_GENDER_LINKS = 4;
 const createEmptyExtraLinks = (): CharacterExtraLink[] =>
@@ -33,6 +34,7 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
   const [customLink, setCustomLink] = useState('');
   const [copiedLink, setCopiedLink] = useState(false);
   const [privacy, setPrivacy] = useState<'public' | 'private'>('public');
+  const [passwordQuestion, setPasswordQuestion] = useState('');
   const [password, setPassword] = useState('');
   const [isTrending, setIsTrending] = useState(false);
   const [isRecommended, setIsRecommended] = useState(false);
@@ -68,6 +70,7 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
       setCustomLink(editingCharacter.customLink || '');
       setCopiedLink(false);
       setPrivacy(editingCharacter.privacy);
+      setPasswordQuestion(editingCharacter.passwordQuestion || '');
       setPassword(editingCharacter.password || '');
       setIsTrending(editingCharacter.isTrending || false);
       setIsRecommended(editingCharacter.isRecommended || false);
@@ -96,6 +99,7 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
       setCustomLink('');
       setCopiedLink(false);
       setPrivacy('public');
+      setPasswordQuestion('');
       setPassword('');
       setIsTrending(false);
       setIsRecommended(false);
@@ -203,6 +207,11 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
           .filter((item) => item.url.length > 0)
       : [];
 
+    const normalizedAnswer = privacy === 'private' ? normalizePasswordAnswer(password) : '';
+    if (privacy === 'private' && (!passwordQuestion.trim() || !normalizedAnswer)) {
+      return;
+    }
+
     onSubmit({
       name,
       emoji,
@@ -216,7 +225,8 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
       extraLinks: cleanedExtraLinks.length > 0 ? cleanedExtraLinks : editingCharacter ? [] : undefined,
       customLink: customLink.trim() || undefined,
       privacy,
-      password: privacy === 'private' ? password : '',
+      passwordQuestion: privacy === 'private' ? passwordQuestion.trim() : '',
+      password: normalizedAnswer,
       isTrending,
       isRecommended,
       isNew,
@@ -703,7 +713,7 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
               </div>
             </div>
 
-            {/* Password input when Private */}
+            {/* Password Question & Answer when Private */}
             <AnimatePresence>
               {privacy === 'private' && (
                 <motion.div
@@ -712,18 +722,45 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
                   exit={{ opacity: 0, height: 0 }}
                   className="overflow-hidden"
                 >
-                  <div className="pt-2">
-                    <label className="block text-xs font-bold text-amber-600 mb-1 uppercase tracking-wide">
-                      Mật khẩu khóa nhân vật *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="Nhập mật khẩu để khách xem mở khóa..."
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      className="w-full px-4 py-2 border-2 border-amber-200 rounded-xl outline-none focus:border-amber-400 transition-colors text-sm font-medium text-stone-700 bg-amber-50/20"
-                    />
+                  <div className="pt-2 space-y-3 bg-amber-50/40 border-2 border-amber-200 rounded-2xl p-3.5">
+                    <div>
+                      <label className="block text-xs font-bold text-amber-700 mb-1 uppercase tracking-wide">
+                        Câu hỏi mở khóa nhân vật *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        maxLength={300}
+                        placeholder="Nhập câu hỏi gợi ý cho người xem..."
+                        value={passwordQuestion}
+                        onChange={(e) => setPasswordQuestion(e.target.value)}
+                        className="w-full px-4 py-2 border-2 border-amber-200 rounded-xl outline-none focus:border-amber-400 transition-colors text-sm font-medium text-stone-700 bg-white"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-amber-700 mb-1 uppercase tracking-wide">
+                        Đáp án (viết thường, không dấu, không cách) *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        autoCapitalize="none"
+                        autoCorrect="off"
+                        spellCheck={false}
+                        placeholder="vidu: chieuninh123"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        onBlur={() => setPassword((prev) => normalizePasswordAnswer(prev))}
+                        className="w-full px-4 py-2 border-2 border-amber-200 rounded-xl outline-none focus:border-amber-400 transition-colors text-sm font-medium text-stone-700 bg-white"
+                      />
+                      <p className="mt-1 text-[10px] font-semibold text-amber-700/80">
+                        Đáp án lưu tự động (viết thường, không dấu, không cách):{' '}
+                        <span className="font-bold text-amber-900">
+                          {normalizePasswordAnswer(password) || '...'}
+                        </span>
+                      </p>
+                    </div>
                   </div>
                 </motion.div>
               )}

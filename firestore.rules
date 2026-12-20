@@ -15,17 +15,22 @@ service cloud.firestore {
 
     function isValidComment(data, characterId) {
       return data.keys().hasAll(['characterId', 'authorId', 'authorName', 'content', 'likes', 'likedBy', 'createdAt'])
-        && data.keys().hasOnly(['characterId', 'authorId', 'authorName', 'isOwnerAuthor', 'content', 'likes', 'likedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['characterId', 'authorId', 'authorName', 'authorAvatar', 'isOwnerAuthor', 'content', 'parentId', 'replyToCommentId', 'replyToAuthorId', 'replyToAuthorName', 'likes', 'likedBy', 'createdAt', 'updatedAt'])
         && data.characterId is string
         && data.characterId == characterId
         && isValidId(data.authorId)
         && data.authorName is string
         && data.authorName.size() >= 1
         && data.authorName.size() <= 80
+        && (!('authorAvatar' in data) || (data.authorAvatar is string && data.authorAvatar.size() <= 45000))
         && (!('isOwnerAuthor' in data) || data.isOwnerAuthor is bool)
         && data.content is string
         && data.content.size() >= 1
         && data.content.size() <= 1000
+        && (!('parentId' in data) || isValidId(data.parentId))
+        && (!('replyToCommentId' in data) || isValidId(data.replyToCommentId))
+        && (!('replyToAuthorId' in data) || isValidId(data.replyToAuthorId))
+        && (!('replyToAuthorName' in data) || (data.replyToAuthorName is string && data.replyToAuthorName.size() >= 1 && data.replyToAuthorName.size() <= 80))
         && data.likes is int
         && data.likes >= 0
         && data.likedBy is list
@@ -35,12 +40,115 @@ service cloud.firestore {
         && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
     }
 
+    function isValidAccount(data, accountId) {
+      return data.keys().hasAll(['uid', 'email', 'emailLower', 'username', 'usernameLower', 'passwordHash', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'emailLower', 'username', 'usernameLower', 'passwordHash', 'avatarUrl', 'createdAt'])
+        && isValidId(data.uid)
+        && data.uid == accountId
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.emailLower is string && data.emailLower.size() >= 3 && data.emailLower.size() <= 160
+        && data.username is string && data.username.size() >= 3 && data.username.size() <= 60
+        && data.usernameLower is string && data.usernameLower.size() >= 3 && data.usernameLower.size() <= 60
+        && data.passwordHash is string && data.passwordHash.size() >= 6 && data.passwordHash.size() <= 128
+        && (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 45000))
+        && data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidPublicProfile(data, profileId) {
+      return data.keys().hasAll(['uid', 'displayName', 'avatarUrl', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'avatarUrl', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == profileId
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.avatarUrl is string && data.avatarUrl.size() >= 1 && data.avatarUrl.size() <= 45000
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidUsernameReservation(data) {
+      return data.keys().hasAll(['uid', 'username', 'usernameLower', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'username', 'usernameLower', 'createdAt'])
+        && isValidId(data.uid)
+        && data.username is string && data.username.size() >= 3 && data.username.size() <= 60
+        && data.usernameLower is string && data.usernameLower.size() >= 3 && data.usernameLower.size() <= 60
+        && data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidGlobalNotification(data) {
+      return data.keys().hasAll(['type', 'actorId', 'actorName', 'message', 'characterId', 'characterName', 'createdAt'])
+        && data.keys().hasOnly(['type', 'actorId', 'actorName', 'message', 'characterId', 'characterName', 'createdAt'])
+        && (data.type == 'new_character' || data.type == 'character_link_update')
+        && isValidId(data.actorId)
+        && data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 80
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 300
+        && isValidId(data.characterId)
+        && data.characterName is string && data.characterName.size() >= 1 && data.characterName.size() <= 100
+        && data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidOwnerNotification(data) {
+      return data.keys().hasAll(['type', 'actorId', 'actorName', 'message', 'characterId', 'characterName', 'read', 'createdAt'])
+        && data.keys().hasOnly(['type', 'actorId', 'actorName', 'message', 'characterId', 'characterName', 'commentId', 'replyContent', 'read', 'createdAt'])
+        && (data.type == 'character_visit' || data.type == 'character_nomination' || data.type == 'comment_like' || data.type == 'comment_reply')
+        && isValidId(data.actorId)
+        && data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 80
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 500
+        && isValidId(data.characterId)
+        && data.characterName is string && data.characterName.size() >= 1 && data.characterName.size() <= 100
+        && (!('commentId' in data) || isValidId(data.commentId))
+        && (!('replyContent' in data) || (data.replyContent is string && data.replyContent.size() <= 300))
+        && data.read is bool
+        && data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidUserNotification(data, recipientId) {
+      return data.keys().hasAll(['type', 'recipientId', 'actorId', 'actorName', 'message', 'characterId', 'characterName', 'commentId', 'read', 'createdAt'])
+        && data.keys().hasOnly(['type', 'recipientId', 'actorId', 'actorName', 'isOwnerActor', 'message', 'characterId', 'characterName', 'commentId', 'replyContent', 'read', 'createdAt'])
+        && (data.type == 'comment_like' || data.type == 'comment_reply')
+        && isValidId(data.recipientId)
+        && data.recipientId == recipientId
+        && isValidId(data.actorId)
+        && data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 80
+        && (!('isOwnerActor' in data) || data.isOwnerActor is bool)
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 500
+        && isValidId(data.characterId)
+        && data.characterName is string && data.characterName.size() >= 1 && data.characterName.size() <= 100
+        && isValidId(data.commentId)
+        && (!('replyContent' in data) || (data.replyContent is string && data.replyContent.size() <= 300))
+        && data.read is bool
+        && data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }
 
     match /users/{userId} {
       allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+
+    match /accounts/{accountId} {
+      allow get: if isValidId(accountId);
+      allow create: if isValidId(accountId) && isValidAccount(incoming(), accountId);
+      allow update: if isValidId(accountId)
+        && isValidAccount(incoming(), accountId)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().emailLower == existing().emailLower
+        && incoming().username == existing().username
+        && incoming().usernameLower == existing().usernameLower
+        && incoming().passwordHash == existing().passwordHash
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['avatarUrl']);
+    }
+
+    match /profiles/{profileId} {
+      allow get: if isValidId(profileId);
+      allow create, update: if isValidId(profileId) && isValidPublicProfile(incoming(), profileId);
+    }
+
+    match /usernames/{usernameKey} {
+      allow get: if isValidId(usernameKey);
+      allow create: if isValidId(usernameKey) && isValidUsernameReservation(incoming());
     }
 
     match /characters/{characterId} {
@@ -67,6 +175,43 @@ service cloud.firestore {
           );
         allow delete: if isValidId(characterId) && isValidId(commentId);
       }
+    }
+
+    match /notifications_global/{notifId} {
+      allow list: if true;
+      allow get: if isValidId(notifId);
+      allow create: if isValidId(notifId) && isValidGlobalNotification(incoming());
+    }
+
+    match /owner_notifications/{notifId} {
+      allow list: if true;
+      allow get: if isValidId(notifId);
+      allow create: if isValidId(notifId)
+        && isValidOwnerNotification(incoming())
+        && incoming().read == false;
+      allow update: if isValidId(notifId)
+        && isValidOwnerNotification(incoming())
+        && incoming().actorId == existing().actorId
+        && incoming().type == existing().type
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+    }
+
+    match /user_notifications/{recipientId}/items/{notifId} {
+      allow list: if isValidId(recipientId);
+      allow get: if isValidId(recipientId) && isValidId(notifId);
+      allow create: if isValidId(recipientId)
+        && isValidId(notifId)
+        && isValidUserNotification(incoming(), recipientId)
+        && incoming().read == false;
+      allow update: if isValidId(recipientId)
+        && isValidId(notifId)
+        && isValidUserNotification(incoming(), recipientId)
+        && incoming().recipientId == existing().recipientId
+        && incoming().actorId == existing().actorId
+        && incoming().type == existing().type
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['read']);
     }
 
     match /nominations/{nominationId} {

@@ -1,22 +1,78 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { X } from 'lucide-react';
+import { X, Camera, Sparkles } from 'lucide-react';
 
-import { Character, CharacterCategory } from './types';
-import { fetchCharacters, saveCharacter, updateCharacter, deleteCharacter } from './utils/api';
+import { AppNotification, Character, CharacterCategory } from './types';
+import {
+  fetchCharacters,
+  saveCharacter,
+  updateCharacter,
+  deleteCharacter,
+  createGlobalUploadNotification,
+  createGlobalLinkUpdateNotification,
+  createOwnerNotification,
+  fetchPublicProfile,
+  savePublicProfile,
+} from './utils/api';
 import BearHeader from './components/BearHeader';
 import CharacterCard from './components/CharacterCard';
 import AddCharacterModal from './components/AddCharacterModal';
 import CommentsModal from './components/CommentsModal';
 import YouTubeMusicBox from './components/YouTubeMusicBox';
+import NotificationBell from './components/NotificationBell';
 import { 
   playPop, playSuccess, playUnlock, playError 
 } from './utils/audio';
 import { safeGetItem, safeSetItem, safeRemoveItem } from './utils/storage';
 import { matchesSharedCharacterKey } from './utils/characterLink';
-import { useFirebase } from './FirebaseProvider';
+import { getAutoAvatarUrl, compressImageFileToAvatarDataUrl } from './utils/avatar';
+import {
+  useFirebase,
+  validateEmailFormat,
+  validatePasswordFormat,
+  validateUsernameFormat,
+} from './FirebaseProvider';
 import { db } from './firebase';
-import { collection, addDoc, query, where, getDocs, Timestamp, doc, updateDoc, setDoc, increment } from 'firebase/firestore';
+import { collection, addDoc, query, where, getDocs, Timestamp, doc, setDoc, increment } from 'firebase/firestore';
+
+const OWNER_UID = 'owner_phuc_hi_dinh';
+const OWNER_CREATOR_NAME = 'Phục Hi Đinh – Fluoxetine';
+const OWNER_SESSION_KEY = 'pink_bear_owner_session';
+const OWNER_PROFILE_KEY = 'pink_bear_owner_profile';
+
+interface OwnerProfileState {
+  username: string;
+  avatarUrl: string;
+}
+
+function loadInitialOwnerProfile(): OwnerProfileState {
+  const raw = safeGetItem(OWNER_PROFILE_KEY);
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed.avatarUrl === 'string' && parsed.avatarUrl) {
+        return {
+          username: OWNER_CREATOR_NAME,
+          avatarUrl: parsed.avatarUrl,
+        };
+      }
+    } catch {
+      // ignore invalid cache
+    }
+  }
+  return {
+    username: OWNER_CREATOR_NAME,
+    avatarUrl: getAutoAvatarUrl(OWNER_CREATOR_NAME),
+  };
+}
+
+function formatCompactName(name: string, maxChars = 5): string {
+  const trimmed = (name || '').trim();
+  if (!trimmed) return '';
+  const chars = Array.from(trimmed);
+  if (chars.length <= maxChars) return trimmed;
+  return `${chars.slice(0, maxChars).join('').trimEnd()}...`;
+}
 
 // Default cute characters with rich attributes
 const DEFAULT_CHARACTERS: Character[] = [];
@@ -35,7 +91,7 @@ function getHashCharacterKey(): string | null {
 }
 
 export default function App() {
-  const { user, registerWithNickname, loginWithNickname, logOut } = useFirebase();
+  const { user, registerAccount, loginAccount, updateUserAvatar, logOut } = useFirebase();
   // --- Character State ---
   const [characters, setCharacters] = useState<Character[]>(DEFAULT_CHARACTERS);
 
@@ -91,12 +147,17 @@ export default function App() {
 
   // --- Owner (Admin) Session State ---
   const [isOwner, setIsOwner] = useState(() => {
-    return safeGetItem('pink_bear_owner_session') === 'true';
+    return safeGetItem(OWNER_SESSION_KEY) === 'true';
   });
+  const [ownerProfile, setOwnerProfile] = useState<OwnerProfileState>(() => loadInitialOwnerProfile());
   const [showRegisterModal, setShowRegisterModal] = useState(false);
   const [authMode, setAuthMode] = useState<'register' | 'login'>('register');
-  const [registerNickname, setRegisterNickname] = useState('');
+  const [registerEmail, setRegisterEmail] = useState('');
+  const [registerUsername, setRegisterUsername] = useState('');
+  const [loginIdentifier, setLoginIdentifier] = useState('');
   const [registerPassword, setRegisterPassword] = useState('');
+  const [registerAutoAvatarVariant, setRegisterAutoAvatarVariant] = useState(0);
+  const [registerCustomAvatar, setRegisterCustomAvatar] = useState<string | null>(null);
   const [registerError, setRegisterError] = useState(false);
   const [registerErrorMessage, setRegisterErrorMessage] = useState<string | null>(null);
 
@@ -105,17 +166,73 @@ export default function App() {
       setRegisterErrorMessage(null);
       setRegisterError(false);
       setAuthMode('register');
+      setLoginIdentifier('');
+      setRegisterAutoAvatarVariant(0);
+      setRegisterCustomAvatar(null);
     }
   }, [showRegisterModal]);
+
   const [showAdminLogin, setShowAdminLogin] = useState(false);
+  const [adminCreatorNameInput, setAdminCreatorNameInput] = useState('');
   const [adminPasswordInput, setAdminPasswordInput] = useState('');
   const [adminLoginError, setAdminLoginError] = useState(false);
+  const [adminLoginErrorMessage, setAdminLoginErrorMessage] = useState<string | null>(null);
+  const [ownerAvatarDraft, setOwnerAvatarDraft] = useState<string>(() => loadInitialOwnerProfile().avatarUrl);
+  const [ownerAvatarVariant, setOwnerAvatarVariant] = useState(0);
+  const [ownerAvatarPickedInModal, setOwnerAvatarPickedInModal] = useState(false);
+
+  const [showAvatarModal, setShowAvatarModal] = useState(false);
+  const [avatarModalDraft, setAvatarModalDraft] = useState('');
+  const [avatarModalVariant, setAvatarModalVariant] = useState(0);
+  const [avatarModalError, setAvatarModalError] = useState<string | null>(null);
+  const [avatarModalSaving, setAvatarModalSaving] = useState(false);
+
+  useEffect(() => {
+    if (!showAdminLogin) {
+      setAdminCreatorNameInput('');
+      setAdminPasswordInput('');
+      setAdminLoginError(false);
+      setAdminLoginErrorMessage(null);
+      setOwnerAvatarPickedInModal(false);
+    } else {
+      setOwnerAvatarDraft(ownerProfile.avatarUrl);
+      fetchPublicProfile(OWNER_UID)
+        .then((remoteProfile) => {
+          if (remoteProfile?.avatarUrl) {
+            setOwnerAvatarDraft((prev) => (ownerAvatarPickedInModal ? prev : remoteProfile.avatarUrl));
+          }
+        })
+        .catch(() => {});
+    }
+  }, [showAdminLogin]);
+
+  useEffect(() => {
+    if (!isOwner) return;
+    fetchPublicProfile(OWNER_UID)
+      .then((remoteProfile) => {
+        if (remoteProfile?.avatarUrl) {
+          const synced: OwnerProfileState = {
+            username: OWNER_CREATOR_NAME,
+            avatarUrl: remoteProfile.avatarUrl,
+          };
+          setOwnerProfile(synced);
+          safeSetItem(OWNER_PROFILE_KEY, JSON.stringify(synced));
+        }
+      })
+      .catch(() => {});
+  }, [isOwner]);
 
   // --- Modal & Editing States ---
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingCharacter, setEditingCharacter] = useState<Character | null>(null);
   const [activeCommentChar, setActiveCommentChar] = useState<Character | null>(null);
-  const effectiveIsOwner = !!user && isOwner;
+  const effectiveIsOwner = isOwner;
+  const isAuthenticated = !!user || effectiveIsOwner;
+  const activeViewerId = effectiveIsOwner ? OWNER_UID : (user?.uid || '');
+  const activeViewerName = effectiveIsOwner ? ownerProfile.username : (user?.displayName || '');
+  const activeViewerAvatar = effectiveIsOwner
+    ? ownerProfile.avatarUrl
+    : (user?.avatarUrl || getAutoAvatarUrl(user?.displayName || 'User'));
 
   // --- Shared Character Hash Routing (#/character-key) ---
   const [sharedCharKey, setSharedCharKey] = useState<string | null>(() => getHashCharacterKey());
@@ -125,6 +242,8 @@ export default function App() {
   const cardRefs = React.useRef<Record<string, HTMLDivElement | null>>({});
   const scrollTimeoutRef = React.useRef<number | null>(null);
   const highlightTimeoutRef = React.useRef<number | null>(null);
+  const visitThrottleRef = React.useRef<Map<string, number>>(new Map());
+  const sharedVisitNotifiedRef = React.useRef<string | null>(null);
 
   useEffect(() => {
     return () => {
@@ -173,9 +292,36 @@ export default function App() {
     }
   }, [sharedCharKey, characters.length]);
 
+  const handleCharacterVisit = (char: Character) => {
+    if (!user || effectiveIsOwner) return;
+    const now = Date.now();
+    const lastVisited = visitThrottleRef.current.get(char.id) || 0;
+    if (now - lastVisited < 20000) return;
+    visitThrottleRef.current.set(char.id, now);
+    createOwnerNotification({
+      type: 'character_visit',
+      actorId: user.uid,
+      actorName: user.displayName || 'Người dùng',
+      characterId: char.id,
+      characterName: char.name,
+    }).catch((err) => {
+      console.error('Failed to send character visit notification', err);
+    });
+  };
+
+  useEffect(() => {
+    if (!user || effectiveIsOwner || !sharedCharKey || characters.length === 0) return;
+    const matchedChar = characters.find((c) => matchesSharedCharacterKey(c, sharedCharKey));
+    if (!matchedChar) return;
+    const visitKey = `${user.uid}:${sharedCharKey}:${matchedChar.id}`;
+    if (sharedVisitNotifiedRef.current === visitKey) return;
+    sharedVisitNotifiedRef.current = visitKey;
+    handleCharacterVisit(matchedChar);
+  }, [user, effectiveIsOwner, sharedCharKey, characters]);
+
   const clearSharedCharKey = () => {
     playPop();
-    if (!user) {
+    if (!isAuthenticated) {
       requireAuth();
       return;
     }
@@ -250,22 +396,53 @@ export default function App() {
   };
 
   // --- Admin Login/Logout ---
-  const handleAdminLoginSubmit = (e: React.FormEvent) => {
+  const normalizeCreatorName = (value: string) =>
+    value
+      .trim()
+      .replace(/\s+/g, ' ')
+      .replace(/\s*[–—-]\s*/g, ' – ');
+
+  const handleAdminLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user) {
-      setShowAdminLogin(false);
-      requireAuth();
+    setAdminLoginErrorMessage(null);
+
+    if (normalizeCreatorName(adminCreatorNameInput) !== OWNER_CREATOR_NAME) {
+      setAdminLoginErrorMessage('Tên creator sở hữu web chưa đúng!');
+      setAdminLoginError(true);
+      playError();
+      setTimeout(() => setAdminLoginError(false), 800);
       return;
     }
-    if (adminPasswordInput === 'iamtotumac') {
+
+    if (adminPasswordInput === 'ly03072007') {
+      const resolvedAvatar = ownerAvatarDraft || ownerProfile.avatarUrl || getAutoAvatarUrl(OWNER_CREATOR_NAME);
+      const nextOwnerProfile: OwnerProfileState = {
+        username: OWNER_CREATOR_NAME,
+        avatarUrl: resolvedAvatar,
+      };
+      setOwnerProfile(nextOwnerProfile);
+      safeSetItem(OWNER_PROFILE_KEY, JSON.stringify(nextOwnerProfile));
+
+      savePublicProfile({
+        uid: OWNER_UID,
+        displayName: OWNER_CREATOR_NAME,
+        avatarUrl: resolvedAvatar,
+      }).catch((err) => {
+        console.error('Failed to sync owner profile', err);
+      });
+
       setIsOwner(true);
-      safeSetItem('pink_bear_owner_session', 'true');
+      safeSetItem(OWNER_SESSION_KEY, 'true');
       setShowAdminLogin(false);
+      setAdminCreatorNameInput('');
       setAdminPasswordInput('');
       setAdminLoginError(false);
+      setAdminLoginErrorMessage(null);
+      setOwnerAvatarPickedInModal(false);
       playUnlock();
       showToast('Chào mừng Chủ sở hữu quay trở lại!');
     } else {
+      setAdminLoginErrorMessage('Mật khẩu chủ sở hữu chưa đúng!');
       setAdminLoginError(true);
       playError();
       setTimeout(() => setAdminLoginError(false), 800);
@@ -274,41 +451,59 @@ export default function App() {
 
   const handleAdminLogout = () => {
     playPop();
-    if (!user) {
-      requireAuth();
-      return;
-    }
     setIsOwner(false);
-    safeRemoveItem('pink_bear_owner_session');
+    safeRemoveItem(OWNER_SESSION_KEY);
+    setShowAddModal(false);
+    setActiveCommentChar(null);
     showToast('Đã thoát chế độ Chủ sở hữu.');
   };
 
-  // --- "+" Button click (Prompts for owner password if not logged in) ---
+  // --- "+" Button click (Owner only) ---
   const handlePlusBtnClick = () => {
     playPop();
-    if (!user) {
-      requireAuth();
-      return;
-    }
-    if (effectiveIsOwner) {
-      setEditingCharacter(null);
-      setShowAddModal(true);
-    } else {
+    if (!effectiveIsOwner) {
       setShowAdminLogin(true);
       showToast('Hãy xác nhận Chủ sở hữu để đăng tải!');
+      return;
     }
+    setEditingCharacter(null);
+    setShowAddModal(true);
   };
 
   // --- Form Submit: Create or Update Character ---
   const handleFormSubmit = async (characterData: Omit<Character, 'id' | 'createdAt'>) => {
-    if (!user) {
-      requireAuth();
+    if (!effectiveIsOwner) {
+      setShowAdminLogin(true);
       return;
     }
     try {
       if (editingCharacter) {
         // Edit mode
         await updateCharacter(editingCharacter.id, characterData);
+
+        const serializeExtraLinks = (links?: { label?: string; url: string }[]) =>
+          JSON.stringify(
+            (links || []).map((l) => ({
+              label: (l.label || '').trim(),
+              url: (l.url || '').trim(),
+            }))
+          );
+        const linksChanged =
+          (editingCharacter.linkUrl || '').trim() !== (characterData.linkUrl || '').trim() ||
+          (editingCharacter.creatorUrl || '').trim() !== (characterData.creatorUrl || '').trim() ||
+          (editingCharacter.customLink || '').trim() !== (characterData.customLink || '').trim() ||
+          serializeExtraLinks(editingCharacter.extraLinks) !== serializeExtraLinks(characterData.extraLinks);
+
+        if (linksChanged) {
+          createGlobalLinkUpdateNotification({
+            actorId: activeViewerId,
+            characterId: editingCharacter.id,
+            characterName: characterData.name,
+          }).catch((err) => {
+            console.error('Failed to send character link update notification', err);
+          });
+        }
+
         // Refresh characters
         const fetchedChars = await fetchCharacters();
         // Filter out deleted/hidden special characters
@@ -324,7 +519,16 @@ export default function App() {
         showToast('Cập nhật thông tin bé thành công!');
       } else {
         // Create mode
-        await saveCharacter(characterData);
+        const createdCharacter = await saveCharacter(characterData);
+        if (createdCharacter?.id) {
+          createGlobalUploadNotification({
+            actorId: activeViewerId,
+            characterId: createdCharacter.id,
+            characterName: characterData.name,
+          }).catch((err) => {
+            console.error('Failed to send character upload notification', err);
+          });
+        }
         // Refresh characters
         const fetchedChars = await fetchCharacters();
         // Filter out deleted/hidden special characters
@@ -348,8 +552,8 @@ export default function App() {
 
   // --- Edit Card Request ---
   const handleEditRequest = (char: Character) => {
-    if (!user) {
-      requireAuth();
+    if (!effectiveIsOwner) {
+      setShowAdminLogin(true);
       return;
     }
     setEditingCharacter(char);
@@ -358,8 +562,8 @@ export default function App() {
 
   // --- Delete Card Request ---
   const handleDeleteRequest = async (id: string) => {
-    if (!user) {
-      requireAuth();
+    if (!effectiveIsOwner) {
+      setShowAdminLogin(true);
       return;
     }
     try {
@@ -374,18 +578,19 @@ export default function App() {
 
   // --- Handle Nomination ---
   const handleNominate = async (id: string) => {
-    if (!user) {
+    if (!isAuthenticated) {
       requireAuth();
       return;
     }
 
+    const nominatorUid = activeViewerId;
     const now = new Date();
     const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
 
     // Registered user nomination logic
     const q = query(
       collection(db, 'nominations'),
-      where('userId', '==', user.uid),
+      where('userId', '==', nominatorUid),
       where('characterId', '==', id),
       where('timestamp', '>=', Timestamp.fromDate(startOfToday))
     );
@@ -393,7 +598,7 @@ export default function App() {
     try {
       const snapshot = await getDocs(q);
       
-      const userNomsStr = localStorage.getItem(`nominations_${user.uid}`);
+      const userNomsStr = localStorage.getItem(`nominations_${nominatorUid}`);
       let userNoms = userNomsStr ? JSON.parse(userNomsStr) : [];
       if (!Array.isArray(userNoms)) {
         userNoms = [];
@@ -410,7 +615,7 @@ export default function App() {
       }
 
       await addDoc(collection(db, 'nominations'), {
-        userId: user.uid,
+        userId: nominatorUid,
         characterId: id,
         timestamp: Timestamp.fromDate(now)
       });
@@ -419,7 +624,7 @@ export default function App() {
         characterId: id,
         timestamp: now.toISOString()
       });
-      localStorage.setItem(`nominations_${user.uid}`, JSON.stringify(userNoms));
+      localStorage.setItem(`nominations_${nominatorUid}`, JSON.stringify(userNoms));
 
       try {
         await setDoc(doc(db, 'characters', id), {
@@ -434,23 +639,25 @@ export default function App() {
           c.id === id ? { ...c, nominations: (c.nominations || 0) + 1 } : c
         )
       );
-      
+
+      if (!effectiveIsOwner) {
+        const targetChar = characters.find((c) => c.id === id);
+        createOwnerNotification({
+          type: 'character_nomination',
+          actorId: nominatorUid,
+          actorName: activeViewerName || 'Người dùng',
+          characterId: id,
+          characterName: targetChar?.name || 'Nhân vật',
+        }).catch((err) => {
+          console.error('Failed to send character nomination notification', err);
+        });
+      }
+
       showToast('Cảm ơn bạn đã đề cử!');
     } catch (error) {
       console.error('Error nominating', error);
       showToast('Lỗi khi đề cử!');
     }
-  };
-
-  // --- Copy invitation link ---
-  const handleCopyLink = () => {
-    playPop();
-    if (!user) {
-      requireAuth();
-      return;
-    }
-    navigator.clipboard.writeText(window.location.href);
-    showToast('Đã sao chép liên kết thế giới gấu hồng!');
   };
 
   const hasCategory = (char: Character, cat: CharacterCategory) => {
@@ -555,46 +762,92 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      {/* Upper Utility Navbar (Audio / Owner login) */}
-      <nav className="w-full max-w-5xl mx-auto px-4 py-4 flex justify-between items-center z-20 relative">
-        {/* Left: Audio-only YouTube Music Box */}
-        <YouTubeMusicBox isAuthenticated={!!user} onRequireAuth={() => requireAuth()} />
+      {/* Upper Utility Navbar (Notification Bell & Music / Owner login) */}
+      <nav className="w-full max-w-5xl mx-auto px-3 sm:px-4 py-3.5 flex flex-wrap justify-between items-center z-20 relative gap-2">
+        {/* Left: Notification Bell & Audio-only YouTube Music Box */}
+        <div className="flex items-center gap-2 shrink-0">
+          <NotificationBell
+            userId={activeViewerId || null}
+            isOwner={effectiveIsOwner}
+            onRequireAuth={() => requireAuth()}
+            onSelectNotification={(notif: AppNotification) => {
+              if (!isAuthenticated) {
+                requireAuth();
+                return;
+              }
+              const targetChar = characters.find((c) => c.id === notif.characterId);
+              resetSharedCharRouting();
+              setActiveTab('all');
+              setFilterPrivacy('all');
+              setSearchQuery(targetChar ? targetChar.name : notif.characterName);
+              setHighlightedCharId(notif.characterId);
+              if (highlightTimeoutRef.current) {
+                window.clearTimeout(highlightTimeoutRef.current);
+              }
+              highlightTimeoutRef.current = window.setTimeout(() => {
+                setHighlightedCharId(null);
+              }, 2400);
+              scheduleScrollToElement(
+                () => cardRefs.current[notif.characterId] || characterGridRef.current,
+                'center'
+              );
+              if (
+                (notif.type === 'comment_like' || notif.type === 'comment_reply') &&
+                targetChar
+              ) {
+                setActiveCommentChar(targetChar);
+              }
+            }}
+          />
+          <YouTubeMusicBox isAuthenticated={isAuthenticated} onRequireAuth={() => requireAuth()} />
+        </div>
 
-        {/* Right: Owner/Admin controls & Sharing */}
-        <div className="flex items-center gap-2">
-          {/* Account Auth Button */}
-          {user ? (
-            <div className="flex items-center gap-2 bg-pink-light/30 px-3 py-1.5 rounded-full text-xs font-bold text-pink-dark">
-              <span>{user.displayName || 'User'}</span>
-              <button onClick={handleUserLogout} className="hover:text-red-500 cursor-pointer underline" title="Đăng xuất">
-                Thoát
-              </button>
-            </div>
-          ) : (
-            <motion.button
-              whileHover={{ scale: 1.05 }}
-              whileTap={{ scale: 0.95 }}
-              onClick={() => {
-                playPop();
-                setAuthMode('register');
-                setShowRegisterModal(true);
-              }}
-              className="px-3 py-1.5 rounded-full border-2 border-pink-light text-xs font-bold text-pink-dark hover:bg-pink-light cursor-pointer shadow-xs"
-            >
-              Đăng ký
-            </motion.button>
+        {/* Right: Account & Owner controls */}
+        <div className="flex items-center gap-2 flex-wrap justify-end min-w-0 ml-auto">
+          {/* Account Auth Button (Hidden for verified Owner so they don't need a regular account) */}
+          {!effectiveIsOwner && (
+            user ? (
+              <div className="flex items-center gap-1.5 bg-pink-light/30 pl-1.5 pr-2.5 py-1 rounded-full text-xs font-bold text-pink-dark border border-pink-light shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    playPop();
+                    setAvatarModalDraft(activeViewerAvatar);
+                    setAvatarModalVariant(0);
+                    setAvatarModalError(null);
+                    setShowAvatarModal(true);
+                  }}
+                  className="relative group cursor-pointer shrink-0"
+                  title="Đổi ảnh đại diện"
+                >
+                  <img
+                    src={activeViewerAvatar}
+                    alt={user.displayName || 'User'}
+                    className="w-6 h-6 rounded-full object-cover border border-pink-medium bg-white"
+                  />
+                </button>
+                <span className="whitespace-nowrap" title={user.displayName || 'User'}>
+                  {formatCompactName(user.displayName || 'User', 5)}
+                </span>
+                <button onClick={handleUserLogout} className="hover:text-red-500 cursor-pointer underline whitespace-nowrap" title="Đăng xuất">
+                  Thoát
+                </button>
+              </div>
+            ) : (
+              <motion.button
+                whileHover={{ scale: 1.05 }}
+                whileTap={{ scale: 0.95 }}
+                onClick={() => {
+                  playPop();
+                  setAuthMode('register');
+                  setShowRegisterModal(true);
+                }}
+                className="px-3 py-1.5 rounded-full border-2 border-pink-light text-xs font-bold text-pink-dark hover:bg-pink-light cursor-pointer shadow-xs whitespace-nowrap"
+              >
+                Đăng ký
+              </motion.button>
+            )
           )}
-
-          {/* Share button */}
-          <motion.button
-            whileHover={{ scale: 1.05 }}
-            whileTap={{ scale: 0.95 }}
-            onClick={handleCopyLink}
-            className="px-3 py-1.5 bg-white hover:bg-pink-light text-pink-dark border-2 border-pink-light hover:border-pink-medium rounded-full cursor-pointer transition-colors shadow-xs text-xs font-bold"
-            title="Chia sẻ liên kết thế giới gấu"
-          >
-            Chia sẻ
-          </motion.button>
 
           {/* Owner Session status indicator */}
           <AnimatePresence mode="wait">
@@ -604,12 +857,35 @@ export default function App() {
                 initial={{ opacity: 0, scale: 0.9 }}
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0, scale: 0.9 }}
-                className="flex items-center gap-2 bg-emerald-50 border-2 border-emerald-300 text-emerald-600 px-3.5 py-1.5 rounded-full text-xs font-bold shadow-xs"
+                className="flex items-center gap-1.5 bg-emerald-50 border-2 border-emerald-300 text-emerald-700 pl-1.5 pr-2.5 py-1 rounded-full text-xs font-bold shadow-xs shrink-0"
               >
-                <span>Chủ sở hữu</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    playPop();
+                    setAvatarModalDraft(activeViewerAvatar);
+                    setAvatarModalVariant(0);
+                    setAvatarModalError(null);
+                    setShowAvatarModal(true);
+                  }}
+                  className="relative cursor-pointer shrink-0"
+                  title="Đổi ảnh đại diện chủ sở hữu"
+                >
+                  <img
+                    src={activeViewerAvatar}
+                    alt={ownerProfile.username}
+                    className="w-6 h-6 rounded-full object-cover border border-emerald-400 bg-white"
+                  />
+                </button>
+                <span className="whitespace-nowrap" title={ownerProfile.username}>
+                  {formatCompactName(ownerProfile.username, 5)}
+                </span>
+                <span className="bg-emerald-500 text-white text-[9px] px-1.5 py-0.5 rounded-full whitespace-nowrap">
+                  Chủ sở hữu
+                </span>
                 <button
                   onClick={handleAdminLogout}
-                  className="px-1.5 py-0.5 hover:bg-emerald-100 rounded text-emerald-700 cursor-pointer underline"
+                  className="px-1 py-0.5 hover:bg-emerald-100 rounded text-emerald-700 cursor-pointer underline whitespace-nowrap"
                   title="Thoát chế độ Chủ sở hữu"
                 >
                   Thoát
@@ -624,13 +900,9 @@ export default function App() {
                 whileHover={{ scale: 1.05 }}
                 onClick={() => {
                   playPop();
-                  if (!user) {
-                    requireAuth();
-                    return;
-                  }
                   setShowAdminLogin(true);
                 }}
-                className="flex items-center gap-1.5 bg-white border-2 border-pink-light hover:border-pink-medium text-stone-500 px-3.5 py-1.5 rounded-full text-xs font-bold cursor-pointer transition-all shadow-xs"
+                className="flex items-center gap-1.5 bg-white border-2 border-pink-light hover:border-pink-medium text-stone-500 px-3 py-1.5 rounded-full text-xs font-bold cursor-pointer transition-all shadow-xs whitespace-nowrap"
               >
                 <span>Xác nhận Chủ sở hữu</span>
               </motion.button>
@@ -664,57 +936,91 @@ export default function App() {
               </h3>
               <p className="text-xs text-stone-400 font-medium mb-4">
                 {authMode === 'register'
-                  ? 'Nhập nick name và mật khẩu để tham gia vương quốc nhé!'
-                  : 'Nhập nick name và mật khẩu đã tạo để đăng nhập lại nhé!'}
+                  ? 'Nhập email, username (tối thiểu 3 ký tự) và mật khẩu (tối thiểu 6 ký tự gồm chữ cái và số).'
+                  : 'Nhập username hoặc email và mật khẩu tài khoản của bạn để đăng nhập nhé!'}
               </p>
 
               <form onSubmit={async (e) => {
                 e.preventDefault();
                 setRegisterErrorMessage(null);
 
-                if (!registerNickname.trim() || !registerPassword.trim()) {
-                  setRegisterErrorMessage('Nick name và mật khẩu không được bỏ trống!');
+                if (authMode === 'register') {
+                  if (!validateEmailFormat(registerEmail)) {
+                    setRegisterErrorMessage('Vui lòng nhập địa chỉ email hợp lệ!');
+                    setRegisterError(true);
+                    setTimeout(() => setRegisterError(false), 800);
+                    return;
+                  }
+
+                  if (!validateUsernameFormat(registerUsername)) {
+                    setRegisterErrorMessage('Username phải có tối thiểu 3 ký tự!');
+                    setRegisterError(true);
+                    setTimeout(() => setRegisterError(false), 800);
+                    return;
+                  }
+                } else {
+                  if (!validateEmailFormat(loginIdentifier) && !validateUsernameFormat(loginIdentifier)) {
+                    setRegisterErrorMessage('Vui lòng nhập username (tối thiểu 3 ký tự) hoặc email hợp lệ!');
+                    setRegisterError(true);
+                    setTimeout(() => setRegisterError(false), 800);
+                    return;
+                  }
+                }
+
+                if (!validatePasswordFormat(registerPassword)) {
+                  setRegisterErrorMessage('Mật khẩu phải từ 6 ký tự trở lên, gồm cả chữ cái và số!');
                   setRegisterError(true);
                   setTimeout(() => setRegisterError(false), 800);
                   return;
                 }
-
-                if (authMode === 'register' && registerPassword.length < 6) {
-                  setRegisterErrorMessage('Mật khẩu phải dài tối thiểu 6 ký tự!');
-                  setRegisterError(true);
-                  setTimeout(() => setRegisterError(false), 800);
-                  return;
-                }
-
-                // Capitalize first letter of each word in Nickname
-                const formattedNickname = registerNickname
-                  .trim()
-                  .split(/\s+/)
-                  .map(word => word.charAt(0).toUpperCase() + word.slice(1))
-                  .join(' ');
 
                 try {
                   if (authMode === 'register') {
-                    await registerWithNickname(formattedNickname, registerPassword);
-                    showToast(`Chào mừng ${formattedNickname}!`);
+                    const resolvedAvatar =
+                      registerCustomAvatar ||
+                      getAutoAvatarUrl(registerUsername.trim() || 'PinkBear', registerAutoAvatarVariant);
+                    const newUser = await registerAccount({
+                      email: registerEmail,
+                      username: registerUsername,
+                      password: registerPassword,
+                      avatarUrl: resolvedAvatar,
+                    });
+                    showToast(`Chào mừng ${formatCompactName(newUser.displayName || '', 5)}!`);
                   } else {
-                    const loggedInUser = await loginWithNickname(registerNickname.trim(), registerPassword);
-                    showToast(`Chào mừng ${loggedInUser.displayName || formattedNickname} quay lại!`);
+                    const loggedInUser = await loginAccount({
+                      identifier: loginIdentifier,
+                      password: registerPassword,
+                    });
+                    showToast(`Chào mừng ${formatCompactName(loggedInUser.displayName || loginIdentifier.trim(), 5)} quay lại!`);
                   }
                   setShowRegisterModal(false);
-                  setRegisterNickname('');
+                  setRegisterEmail('');
+                  setRegisterUsername('');
+                  setLoginIdentifier('');
                   setRegisterPassword('');
+                  setRegisterCustomAvatar(null);
+                  setRegisterAutoAvatarVariant(0);
                   playSuccess();
                 } catch (error: any) {
                   console.error(error);
                   setRegisterError(true);
                   setTimeout(() => setRegisterError(false), 800);
-                  if (error?.message === 'ACCOUNT_EXISTS') {
-                    setRegisterErrorMessage('Nick name này đã có tài khoản rồi! Hãy chọn Đăng nhập nhé.');
+                  if (error?.message === 'USERNAME_EXISTS') {
+                    setRegisterErrorMessage('Username này đã có người sử dụng! Vui lòng chọn username khác nhé.');
+                  } else if (error?.message === 'ACCOUNT_EXISTS') {
+                    setRegisterErrorMessage('Email này đã được đăng ký tài khoản rồi! Hãy chọn Đăng nhập nhé.');
                   } else if (error?.message === 'ACCOUNT_NOT_FOUND') {
-                    setRegisterErrorMessage('Không tìm thấy tài khoản với nick name này!');
+                    setRegisterErrorMessage('Không tìm thấy tài khoản với username hoặc email này!');
+                  } else if (error?.message === 'INVALID_IDENTIFIER') {
+                    setRegisterErrorMessage('Vui lòng nhập username hoặc email hợp lệ!');
                   } else if (error?.message === 'INVALID_PASSWORD') {
                     setRegisterErrorMessage('Sai mật khẩu rồi! Vui lòng kiểm tra lại nhé.');
+                  } else if (error?.message === 'INVALID_EMAIL') {
+                    setRegisterErrorMessage('Vui lòng nhập địa chỉ email hợp lệ!');
+                  } else if (error?.message === 'INVALID_USERNAME') {
+                    setRegisterErrorMessage('Username phải có tối thiểu 3 ký tự!');
+                  } else if (error?.message === 'INVALID_PASSWORD_FORMAT') {
+                    setRegisterErrorMessage('Mật khẩu phải từ 6 ký tự trở lên, gồm cả chữ cái và số!');
                   } else {
                     setRegisterErrorMessage(
                       authMode === 'register'
@@ -734,23 +1040,109 @@ export default function App() {
                     {registerErrorMessage}
                   </motion.div>
                 )}
-                <input
-                  id="username"
-                  name="username"
-                  type="text"
-                  placeholder="Nick name của bạn..."
-                  value={registerNickname}
-                  onChange={(e) => setRegisterNickname(e.target.value)}
-                  className="w-full px-4 py-2 border-2 border-pink-light rounded-xl text-center text-sm font-semibold outline-none focus:border-pink-medium bg-pink-light/10"
-                  autoFocus
-                  required
-                  autoComplete="username"
-                />
+
+                {authMode === 'register' ? (
+                  <>
+                    <div className="flex flex-col items-center gap-2 bg-pink-light/15 border border-pink-light rounded-2xl p-3">
+                      <div className="relative">
+                        <img
+                          src={
+                            registerCustomAvatar ||
+                            getAutoAvatarUrl(registerUsername.trim() || 'PinkBear', registerAutoAvatarVariant)
+                          }
+                          alt="Ảnh đại diện"
+                          className="w-16 h-16 rounded-full object-cover border-2 border-pink-medium shadow-xs bg-white"
+                        />
+                        <span className="absolute -bottom-1 -right-1 bg-pink-dark text-white p-1 rounded-full shadow-xs">
+                          <Camera size={11} />
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2 flex-wrap justify-center">
+                        <label className="inline-flex items-center gap-1 px-2.5 py-1 bg-white border border-pink-medium/60 hover:bg-pink-light text-pink-dark rounded-full text-[11px] font-bold cursor-pointer transition-colors">
+                          <Camera size={12} />
+                          <span>Chọn từ thiết bị</span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={async (e) => {
+                              const file = e.target.files?.[0];
+                              e.target.value = '';
+                              if (!file) return;
+                              try {
+                                const compressed = await compressImageFileToAvatarDataUrl(file);
+                                setRegisterCustomAvatar(compressed);
+                                setRegisterErrorMessage(null);
+                                playPop();
+                              } catch (err: any) {
+                                setRegisterErrorMessage(err?.message || 'Không thể tải ảnh lên!');
+                                playError();
+                              }
+                            }}
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            playPop();
+                            setRegisterCustomAvatar(null);
+                            setRegisterAutoAvatarVariant((v) => v + 1);
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 bg-pink-light/60 hover:bg-pink-light text-pink-dark rounded-full text-[11px] font-bold cursor-pointer transition-colors"
+                        >
+                          <Sparkles size={12} />
+                          <span>{registerCustomAvatar ? 'Dùng ảnh tự động' : 'Đổi ảnh tự động'}</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <input
+                      id="email"
+                      name="email"
+                      type="email"
+                      placeholder="Email của bạn..."
+                      value={registerEmail}
+                      onChange={(e) => setRegisterEmail(e.target.value)}
+                      className="w-full px-4 py-2 border-2 border-pink-light rounded-xl text-center text-sm font-semibold outline-none focus:border-pink-medium bg-pink-light/10"
+                      autoFocus
+                      required
+                      autoComplete="email"
+                    />
+                    <input
+                      id="username"
+                      name="username"
+                      type="text"
+                      minLength={3}
+                      maxLength={60}
+                      placeholder="Username (tối thiểu 3 ký tự)..."
+                      value={registerUsername}
+                      onChange={(e) => setRegisterUsername(e.target.value)}
+                      className="w-full px-4 py-2 border-2 border-pink-light rounded-xl text-center text-sm font-semibold outline-none focus:border-pink-medium bg-pink-light/10"
+                      required
+                      autoComplete="username"
+                    />
+                  </>
+                ) : (
+                  <input
+                    id="login-identifier"
+                    name="identifier"
+                    type="text"
+                    placeholder="Nhập username hoặc email..."
+                    value={loginIdentifier}
+                    onChange={(e) => setLoginIdentifier(e.target.value)}
+                    className="w-full px-4 py-2 border-2 border-pink-light rounded-xl text-center text-sm font-semibold outline-none focus:border-pink-medium bg-pink-light/10"
+                    autoFocus
+                    required
+                    autoComplete="username"
+                  />
+                )}
+
                 <input
                   id="password"
                   name="password"
                   type="password"
-                  placeholder={authMode === 'register' ? 'Mật khẩu bí mật...' : 'Mật khẩu của bạn...'}
+                  minLength={6}
+                  placeholder="Mật khẩu (6+ ký tự, gồm chữ & số)..."
                   value={registerPassword}
                   onChange={(e) => setRegisterPassword(e.target.value)}
                   className="w-full px-4 py-2 border-2 border-pink-light rounded-xl text-center text-sm font-semibold outline-none focus:border-pink-medium bg-pink-light/10"
@@ -841,17 +1233,89 @@ export default function App() {
                 Xác Minh Chủ Sở Hữu
               </h3>
               <p className="text-xs text-stone-400 font-medium mb-4">
-                Nhập mật khẩu Admin để truy cập quyền thêm, sửa, xóa nhân vật.<br/>
+                Nhập tên creator sở hữu web, mật khẩu Admin và ảnh đại diện (không cần tạo tài khoản thường).
               </p>
 
               <form onSubmit={handleAdminLoginSubmit} className="space-y-3">
+                {adminLoginErrorMessage && (
+                  <motion.div
+                    initial={{ opacity: 0, y: -6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    className="bg-red-50 border border-red-200 text-red-500 text-xs font-semibold rounded-xl py-2 px-3 text-center"
+                  >
+                    {adminLoginErrorMessage}
+                  </motion.div>
+                )}
+
+                <div className="flex flex-col items-center gap-2 bg-pink-light/15 border border-pink-light rounded-2xl p-3">
+                  <div className="relative">
+                    <img
+                      src={ownerAvatarDraft}
+                      alt="Ảnh đại diện chủ sở hữu"
+                      className="w-16 h-16 rounded-full object-cover border-2 border-pink-medium shadow-xs bg-white"
+                    />
+                    <span className="absolute -bottom-1 -right-1 bg-pink-dark text-white p-1 rounded-full shadow-xs">
+                      <Camera size={11} />
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 flex-wrap justify-center">
+                    <label className="inline-flex items-center gap-1 px-2.5 py-1 bg-white border border-pink-medium/60 hover:bg-pink-light text-pink-dark rounded-full text-[11px] font-bold cursor-pointer transition-colors">
+                      <Camera size={12} />
+                      <span>Up ảnh đại diện</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          if (!file) return;
+                          try {
+                            const compressed = await compressImageFileToAvatarDataUrl(file);
+                            setOwnerAvatarPickedInModal(true);
+                            setOwnerAvatarDraft(compressed);
+                            setAdminLoginErrorMessage(null);
+                            playPop();
+                          } catch (err: any) {
+                            setAdminLoginErrorMessage(err?.message || 'Không thể tải ảnh lên!');
+                            playError();
+                          }
+                        }}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playPop();
+                        const nextVar = ownerAvatarVariant + 1;
+                        setOwnerAvatarVariant(nextVar);
+                        setOwnerAvatarPickedInModal(true);
+                        setOwnerAvatarDraft(getAutoAvatarUrl(OWNER_CREATOR_NAME, nextVar));
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 bg-pink-light/60 hover:bg-pink-light text-pink-dark rounded-full text-[11px] font-bold cursor-pointer transition-colors"
+                    >
+                      <Sparkles size={12} />
+                      <span>Ảnh tự động</span>
+                    </button>
+                  </div>
+                </div>
+
+                <input
+                  type="text"
+                  placeholder="Tên creator sở hữu web..."
+                  value={adminCreatorNameInput}
+                  onChange={(e) => setAdminCreatorNameInput(e.target.value)}
+                  className="w-full px-4 py-2 border-2 border-pink-light rounded-xl text-center text-sm font-semibold outline-none focus:border-pink-medium bg-pink-light/10"
+                  autoFocus
+                  required
+                />
                 <input
                   type="password"
                   placeholder="Mật khẩu chủ sở hữu..."
                   value={adminPasswordInput}
                   onChange={(e) => setAdminPasswordInput(e.target.value)}
                   className="w-full px-4 py-2 border-2 border-pink-light rounded-xl text-center text-sm font-semibold outline-none focus:border-pink-medium bg-pink-light/10"
-                  autoFocus
+                  required
                 />
                 <div className="flex gap-2">
                   <button
@@ -877,11 +1341,140 @@ export default function App() {
         )}
       </AnimatePresence>
 
+      {/* Update Avatar Modal (for logged-in user or verified owner) */}
+      <AnimatePresence>
+        {showAvatarModal && isAuthenticated && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="absolute inset-0 bg-stone-900/30 backdrop-blur-xs"
+              onClick={() => {
+                playPop();
+                setShowAvatarModal(false);
+              }}
+            />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="relative bg-white w-full max-w-xs rounded-3xl border-3 border-pink-medium p-6 shadow-xl z-10 text-center space-y-4"
+            >
+              <h3 className="font-display text-base font-bold text-pink-dark">
+                Cập Nhật Ảnh Đại Diện
+              </h3>
+
+              <div className="flex flex-col items-center gap-3">
+                <img
+                  src={avatarModalDraft || activeViewerAvatar}
+                  alt={activeViewerName}
+                  className="w-20 h-20 rounded-full object-cover border-3 border-pink-medium shadow-sm bg-white"
+                />
+                <div className="flex items-center gap-2 flex-wrap justify-center">
+                  <label className="inline-flex items-center gap-1 px-3 py-1.5 bg-white border-2 border-pink-light hover:border-pink-medium text-pink-dark rounded-full text-xs font-bold cursor-pointer transition-colors">
+                    <Camera size={13} />
+                    <span>Chọn từ thiết bị</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file) return;
+                        try {
+                          const compressed = await compressImageFileToAvatarDataUrl(file);
+                          setAvatarModalDraft(compressed);
+                          setAvatarModalError(null);
+                          playPop();
+                        } catch (err: any) {
+                          setAvatarModalError(err?.message || 'Không thể tải ảnh lên!');
+                          playError();
+                        }
+                      }}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playPop();
+                      const nextVar = avatarModalVariant + 1;
+                      setAvatarModalVariant(nextVar);
+                      setAvatarModalDraft(getAutoAvatarUrl(activeViewerName || 'PinkBear', nextVar));
+                      setAvatarModalError(null);
+                    }}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 bg-pink-light/60 hover:bg-pink-light text-pink-dark rounded-full text-xs font-bold cursor-pointer transition-colors"
+                  >
+                    <Sparkles size={13} />
+                    <span>Ảnh tự động</span>
+                  </button>
+                </div>
+                {avatarModalError && (
+                  <p className="text-[11px] font-semibold text-red-500">{avatarModalError}</p>
+                )}
+              </div>
+
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    playPop();
+                    setShowAvatarModal(false);
+                  }}
+                  className="flex-1 py-2 bg-stone-100 text-stone-500 font-bold rounded-xl hover:bg-stone-200 cursor-pointer transition-colors text-xs"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  disabled={avatarModalSaving}
+                  onClick={async () => {
+                    const nextAvatar = avatarModalDraft || activeViewerAvatar;
+                    setAvatarModalSaving(true);
+                    setAvatarModalError(null);
+                    try {
+                      if (effectiveIsOwner) {
+                        const updated: OwnerProfileState = {
+                          username: OWNER_CREATOR_NAME,
+                          avatarUrl: nextAvatar,
+                        };
+                        setOwnerProfile(updated);
+                        safeSetItem(OWNER_PROFILE_KEY, JSON.stringify(updated));
+                        await savePublicProfile({
+                          uid: OWNER_UID,
+                          displayName: OWNER_CREATOR_NAME,
+                          avatarUrl: nextAvatar,
+                        });
+                      } else {
+                        await updateUserAvatar(nextAvatar);
+                      }
+                      playSuccess();
+                      setShowAvatarModal(false);
+                      showToast('Đã cập nhật ảnh đại diện!');
+                    } catch (err) {
+                      console.error('Failed to update avatar', err);
+                      setAvatarModalError('Không lưu được ảnh đại diện, vui lòng thử lại!');
+                      playError();
+                    } finally {
+                      setAvatarModalSaving(false);
+                    }
+                  }}
+                  className="flex-1 py-2 bg-pink-dark text-white font-bold rounded-xl hover:bg-pink-deep disabled:opacity-50 cursor-pointer transition-colors text-xs"
+                >
+                  {avatarModalSaving ? 'Đang lưu...' : 'Lưu ảnh'}
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
       {/* Main Beautiful Header with animated floating bear */}
       <BearHeader
         characters={characters}
         onSelectCharacter={(selectedChar) => {
-          if (!user) {
+          if (!isAuthenticated) {
             requireAuth();
             return;
           }
@@ -897,12 +1490,13 @@ export default function App() {
             setHighlightedCharId(null);
           }, 2400);
           showToast(`Đã chuyển đến nhân vật: ${selectedChar.name}`);
+          handleCharacterVisit(selectedChar);
           scheduleScrollToElement(
             () => cardRefs.current[selectedChar.id] || characterGridRef.current,
             'center'
           );
         }}
-        user={user}
+        user={isAuthenticated ? { uid: activeViewerId, displayName: activeViewerName } : null}
         onRequireAuth={() => requireAuth()}
       />
 
@@ -946,14 +1540,14 @@ export default function App() {
                 <select
                   value={filterPrivacy}
                   onMouseDown={(e) => {
-                    if (!user) {
+                    if (!isAuthenticated) {
                       e.preventDefault();
                       playPop();
                       requireAuth();
                     }
                   }}
                   onChange={(e) => {
-                    if (!user) {
+                    if (!isAuthenticated) {
                       requireAuth();
                       return;
                     }
@@ -976,7 +1570,7 @@ export default function App() {
               <button
                 onClick={() => {
                   playPop();
-                  if (!user) { requireAuth(); return; }
+                  if (!isAuthenticated) { requireAuth(); return; }
                   setActiveTab('all');
                 }}
                 className={`px-4 py-1.5 rounded-full text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
@@ -988,7 +1582,7 @@ export default function App() {
               <button
                 onClick={() => {
                   playPop();
-                  if (!user) { requireAuth(); return; }
+                  if (!isAuthenticated) { requireAuth(); return; }
                   setActiveTab('trending');
                 }}
                 className={`px-4 py-1.5 rounded-full text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
@@ -1000,7 +1594,7 @@ export default function App() {
               <button
                 onClick={() => {
                   playPop();
-                  if (!user) { requireAuth(); return; }
+                  if (!isAuthenticated) { requireAuth(); return; }
                   setActiveTab('recommended');
                 }}
                 className={`px-4 py-1.5 rounded-full text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
@@ -1012,7 +1606,7 @@ export default function App() {
               <button
                 onClick={() => {
                   playPop();
-                  if (!user) { requireAuth(); return; }
+                  if (!isAuthenticated) { requireAuth(); return; }
                   setActiveTab('new');
                 }}
                 className={`px-4 py-1.5 rounded-full text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
@@ -1030,7 +1624,7 @@ export default function App() {
                   key={cat}
                   onClick={() => {
                     playPop();
-                    if (!user) { requireAuth(); return; }
+                    if (!isAuthenticated) { requireAuth(); return; }
                     setActiveTab(cat);
                   }}
                   className={`px-4 py-1.5 rounded-full text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
@@ -1072,7 +1666,9 @@ export default function App() {
             >
               <h3 className="font-display text-lg font-bold text-pink-dark">Chưa có chú gấu hồng nào phù hợp!</h3>
               <p className="text-xs text-stone-400 mt-1 max-w-xs mx-auto">
-                Hãy thử đổi từ khóa tìm kiếm hoặc nhấn vào nút dấu cộng phía dưới để đăng tải thêm nhé!
+                {effectiveIsOwner
+                  ? 'Hãy thử đổi từ khóa tìm kiếm hoặc nhấn vào nút dấu cộng phía dưới để đăng tải thêm nhé!'
+                  : 'Hãy thử đổi từ khóa tìm kiếm hoặc chuyển sang mục khác nhé!'}
               </p>
             </motion.div>
           ) : (
@@ -1084,7 +1680,7 @@ export default function App() {
                   key={char.id}
                   character={char}
                   isOwner={effectiveIsOwner}
-                  isAuthenticated={!!user}
+                  isAuthenticated={isAuthenticated}
                   isHighlighted={highlightedCharId === char.id}
                   cardRef={(el) => {
                     if (el) {
@@ -1098,7 +1694,7 @@ export default function App() {
                   onEdit={handleEditRequest}
                   onNominate={handleNominate}
                   onTagClick={(tag) => {
-                    if (!user) {
+                    if (!isAuthenticated) {
                       requireAuth();
                       return;
                     }
@@ -1115,12 +1711,13 @@ export default function App() {
                   }}
                   onCopyLink={(charName) => showToast(`Đã sao chép liên kết nhân vật ${charName}!`)}
                   onOpenComments={(selectedChar) => {
-                    if (!user) {
+                    if (!isAuthenticated) {
                       requireAuth();
                       return;
                     }
                     setActiveCommentChar(selectedChar);
                   }}
+                  onVisitCharacter={handleCharacterVisit}
                 />
               ))}
             </motion.div>
@@ -1137,7 +1734,7 @@ export default function App() {
             target="_blank"
             rel="noopener noreferrer"
             onClick={(e) => {
-              if (!user) {
+              if (!isAuthenticated) {
                 e.preventDefault();
                 playPop();
                 requireAuth();
@@ -1153,7 +1750,7 @@ export default function App() {
 
       {/* Add / Edit Character Modal */}
       <AddCharacterModal
-        isOpen={!!user && showAddModal}
+        isOpen={effectiveIsOwner && showAddModal}
         onClose={() => {
           setShowAddModal(false);
           setEditingCharacter(null);
@@ -1164,10 +1761,11 @@ export default function App() {
 
       {/* Comments Modal */}
       <CommentsModal
-        character={user ? activeCommentChar : null}
+        character={isAuthenticated ? activeCommentChar : null}
         onClose={() => setActiveCommentChar(null)}
-        viewerId={user?.uid || ''}
-        viewerName={user?.displayName || ''}
+        viewerId={activeViewerId}
+        viewerName={activeViewerName}
+        viewerAvatar={activeViewerAvatar}
         isOwner={effectiveIsOwner}
         onCountChange={(characterId, nextCount) => {
           setCharacters((prev) =>
@@ -1179,16 +1777,18 @@ export default function App() {
         }}
       />
 
-      {/* Floating Add Button (+) */}
-      <motion.button
-        whileHover={{ scale: 1.1 }}
-        whileTap={{ scale: 0.9 }}
-        onClick={handlePlusBtnClick}
-        className="fixed bottom-8 right-8 w-14 h-14 bg-pink-dark hover:bg-pink-deep text-white rounded-full flex items-center justify-center cursor-pointer shadow-lg shadow-pink-dark/30 z-40 transition-all border-3 border-pink-light"
-        title="Chỉ dành cho Chủ sở hữu để đăng tải"
-      >
-        <span className="text-2xl font-bold leading-none">+</span>
-      </motion.button>
+      {/* Floating Add Button (+) - Owner Only */}
+      {effectiveIsOwner && (
+        <motion.button
+          whileHover={{ scale: 1.1 }}
+          whileTap={{ scale: 0.9 }}
+          onClick={handlePlusBtnClick}
+          className="fixed bottom-8 right-8 w-14 h-14 bg-pink-dark hover:bg-pink-deep text-white rounded-full flex items-center justify-center cursor-pointer shadow-lg shadow-pink-dark/30 z-40 transition-all border-3 border-pink-light"
+          title="Đăng tải nhân vật mới"
+        >
+          <span className="text-2xl font-bold leading-none">+</span>
+        </motion.button>
+      )}
     </div>
   );
 }

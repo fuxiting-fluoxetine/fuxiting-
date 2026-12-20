@@ -21,6 +21,7 @@ export interface Character {
   extraLinks?: CharacterExtraLink[]; // additional links (e.g. minimum 4 slots for Any-gender)
   customLink?: string; // owner-created shareable character link or slug
   privacy: 'public' | 'private';
+  passwordQuestion?: string; // hint/question shown to viewer when unlocking private character
   password?: string;
   createdAt: string;
   isTrending?: boolean;
@@ -36,10 +37,37 @@ export interface CharacterComment {
   characterId: string;
   authorId: string;
   authorName: string;
+  authorAvatar?: string;
   isOwnerAuthor?: boolean;
   content: string;
+  parentId?: string;
+  replyToCommentId?: string;
+  replyToAuthorId?: string;
+  replyToAuthorName?: string;
   likes: number;
   likedBy: string[];
   createdAt: string;
   updatedAt?: string;
+}
+
+export interface AppNotification {
+  id: string;
+  source: 'global' | 'user' | 'owner';
+  type:
+    | 'new_character'
+    | 'character_link_update'
+    | 'character_visit'
+    | 'character_nomination'
+    | 'comment_like'
+    | 'comment_reply';
+  actorId: string;
+  actorName: string;
+  isOwnerActor?: boolean;
+  message: string;
+  characterId: string;
+  characterName: string;
+  commentId?: string;
+  replyContent?: string;
+  read: boolean;
+  createdAt: string;
 }

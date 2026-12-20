@@ -4,6 +4,7 @@ import { Share2, Copy, Check, MessageCircle } from 'lucide-react';
 import { Character } from '../types';
 import { playPop, playUnlock, playError } from '../utils/audio';
 import { buildCharacterWebUrl } from '../utils/characterLink';
+import { normalizePasswordAnswer } from '../utils/passwordAnswer';
 
 interface CharacterCardProps {
   key?: string | number;
@@ -19,9 +20,10 @@ interface CharacterCardProps {
   onTagClick?: (tag: string) => void;
   onCopyLink?: (characterName: string) => void;
   onOpenComments?: (character: Character) => void;
+  onVisitCharacter?: (character: Character) => void;
 }
 
-export default function CharacterCard({ character, isOwner, isAuthenticated, isHighlighted = false, cardRef, onRequireAuth, onDelete, onEdit, onNominate, onTagClick, onCopyLink, onOpenComments }: CharacterCardProps) {
+export default function CharacterCard({ character, isOwner, isAuthenticated, isHighlighted = false, cardRef, onRequireAuth, onDelete, onEdit, onNominate, onTagClick, onCopyLink, onOpenComments, onVisitCharacter }: CharacterCardProps) {
   const [isUnlocked, setIsUnlocked] = useState(false);
   const [passwordInput, setPasswordInput] = useState('');
   const [showPasswordForm, setShowPasswordForm] = useState(false);
@@ -91,10 +93,19 @@ export default function CharacterCard({ character, isOwner, isAuthenticated, isH
       onRequireAuth();
       return;
     }
-    if (passwordInput === character.password) {
+    const storedPassword = character.password || '';
+    const trimmedInput = passwordInput.trim();
+    const isMatch =
+      trimmedInput === storedPassword ||
+      (character.passwordQuestion
+        ? trimmedInput === normalizePasswordAnswer(storedPassword)
+        : false);
+
+    if (isMatch) {
       setIsUnlocked(true);
       setShowPasswordForm(false);
       playUnlock();
+      onVisitCharacter?.(character);
     } else {
       setShakeError(true);
       playError();
@@ -409,6 +420,7 @@ export default function CharacterCard({ character, isOwner, isAuthenticated, isH
                             return;
                           }
                           setIsExpanded(true);
+                          onVisitCharacter?.(character);
                         }}
                         className="text-pink-dark font-bold hover:underline block mt-1 cursor-pointer text-left"
                       >
@@ -438,11 +450,25 @@ export default function CharacterCard({ character, isOwner, isAuthenticated, isH
                     shakeError ? 'animate-bounce border-red-400' : ''
                   }`}
                 >
-                  <p className="text-[11px] font-bold text-pink-dark text-center">Mật khẩu để xem liên kết:</p>
+                  {character.passwordQuestion ? (
+                    <div className="bg-white border border-pink-light rounded-xl px-2.5 py-1.5 text-center space-y-0.5">
+                      <p className="text-[11px] font-bold text-pink-dark break-words">
+                        Câu hỏi: {character.passwordQuestion}
+                      </p>
+                      <p className="text-[10px] font-semibold text-stone-400">
+                        (Đáp án viết thường, không dấu, không cách)
+                      </p>
+                    </div>
+                  ) : (
+                    <p className="text-[11px] font-bold text-pink-dark text-center">Mật khẩu để xem liên kết:</p>
+                  )}
                   <div className="flex gap-1.5">
                     <input
-                      type="password"
-                      placeholder="Mật khẩu..."
+                      type="text"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      placeholder={character.passwordQuestion ? 'Nhập đáp án...' : 'Mật khẩu...'}
                       value={passwordInput}
                       onChange={(e) => setPasswordInput(e.target.value)}
                       required
@@ -466,7 +492,7 @@ export default function CharacterCard({ character, isOwner, isAuthenticated, isH
                       Hủy
                     </button>
                   </div>
-                  {shakeError && <span className="text-[10px] text-pink-deep font-bold text-center">Sai mật khẩu rồi bạn ơi!</span>}
+                  {shakeError && <span className="text-[10px] text-pink-deep font-bold text-center">Sai đáp án rồi bạn ơi!</span>}
                 </motion.form>
               ) : (
                 (character.linkUrl || character.creatorUrl || (Array.isArray(character.extraLinks) && character.extraLinks.length > 0)) ? (
@@ -503,7 +529,9 @@ export default function CharacterCard({ character, isOwner, isAuthenticated, isH
                               if (!isAuthenticated) {
                                 e.preventDefault();
                                 onRequireAuth();
+                                return;
                               }
+                              onVisitCharacter?.(character);
                             }}
                             className="w-full inline-flex items-center justify-center gap-1.5 bg-pink-light border-2 border-pink-medium text-pink-dark hover:bg-pink-medium hover:text-white text-xs font-bold py-2.5 px-3 rounded-xl cursor-pointer transition-all shadow-xs hover:shadow-sm"
                           >
@@ -522,7 +550,9 @@ export default function CharacterCard({ character, isOwner, isAuthenticated, isH
                                 if (!isAuthenticated) {
                                   e.preventDefault();
                                   onRequireAuth();
+                                  return;
                                 }
+                                onVisitCharacter?.(character);
                               }}
                               className="w-full inline-flex items-center justify-center gap-1.5 bg-pink-light border-2 border-pink-medium text-pink-dark hover:bg-pink-medium hover:text-white text-xs font-bold py-2.5 px-3 rounded-xl cursor-pointer transition-all shadow-xs hover:shadow-sm"
                             >
@@ -541,7 +571,9 @@ export default function CharacterCard({ character, isOwner, isAuthenticated, isH
                               if (!isAuthenticated) {
                                 e.preventDefault();
                                 onRequireAuth();
+                                return;
                               }
+                              onVisitCharacter?.(character);
                             }}
                           >
                             <span>Facebook creator</span>
