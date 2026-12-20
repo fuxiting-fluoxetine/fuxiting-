@@ -324,22 +324,31 @@ export const savePublicProfile = async (payload: {
 
 export const createGlobalUploadNotification = async (payload: {
   actorId: string;
+  actorAvatar?: string;
   characterId: string;
   characterName: string;
 }): Promise<void> => {
   if (!isValidFirestoreId(payload.actorId) || !isValidFirestoreId(payload.characterId)) return;
   const charName = payload.characterName.trim().slice(0, 100) || 'Nhân vật mới';
+  const safeAvatar =
+    payload.actorAvatar && payload.actorAvatar.length <= AVATAR_MAX_LENGTH
+      ? payload.actorAvatar
+      : undefined;
   const path = 'notifications_global';
   try {
-    await addDoc(collection(db, path), {
-      type: 'new_character',
-      actorId: payload.actorId,
-      actorName: 'Phục Hi Đinh',
-      message: `Phục Hi Đinh đã đăng tải ${charName}`.slice(0, 300),
-      characterId: payload.characterId,
-      characterName: charName,
-      createdAt: new Date().toISOString(),
-    });
+    await addDoc(
+      collection(db, path),
+      cleanData({
+        type: 'new_character',
+        actorId: payload.actorId,
+        actorName: 'Phục Hi Đinh',
+        actorAvatar: safeAvatar,
+        message: `Phục Hi Đinh đã đăng tải ${charName}`.slice(0, 300),
+        characterId: payload.characterId,
+        characterName: charName,
+        createdAt: new Date().toISOString(),
+      })
+    );
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
   }
@@ -347,22 +356,31 @@ export const createGlobalUploadNotification = async (payload: {
 
 export const createGlobalLinkUpdateNotification = async (payload: {
   actorId: string;
+  actorAvatar?: string;
   characterId: string;
   characterName: string;
 }): Promise<void> => {
   if (!isValidFirestoreId(payload.actorId) || !isValidFirestoreId(payload.characterId)) return;
   const charName = payload.characterName.trim().slice(0, 100) || 'Nhân vật';
+  const safeAvatar =
+    payload.actorAvatar && payload.actorAvatar.length <= AVATAR_MAX_LENGTH
+      ? payload.actorAvatar
+      : undefined;
   const path = 'notifications_global';
   try {
-    await addDoc(collection(db, path), {
-      type: 'character_link_update',
-      actorId: payload.actorId,
-      actorName: 'Phục Hi Đinh',
-      message: 'Phục Hi Đinh đã cập nhật link nhân vật',
-      characterId: payload.characterId,
-      characterName: charName,
-      createdAt: new Date().toISOString(),
-    });
+    await addDoc(
+      collection(db, path),
+      cleanData({
+        type: 'character_link_update',
+        actorId: payload.actorId,
+        actorName: 'Phục Hi Đinh',
+        actorAvatar: safeAvatar,
+        message: 'Phục Hi Đinh đã cập nhật link nhân vật',
+        characterId: payload.characterId,
+        characterName: charName,
+        createdAt: new Date().toISOString(),
+      })
+    );
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
   }
@@ -372,6 +390,7 @@ export const createOwnerNotification = async (payload: {
   type: 'character_visit' | 'character_nomination' | 'comment_like' | 'comment_reply';
   actorId: string;
   actorName: string;
+  actorAvatar?: string;
   characterId: string;
   characterName: string;
   commentId?: string;
@@ -387,6 +406,10 @@ export const createOwnerNotification = async (payload: {
   const actorName = payload.actorName.trim().slice(0, 80) || 'Thành viên';
   const charName = payload.characterName.trim().slice(0, 100) || 'Nhân vật';
   const trimmedReply = payload.replyContent ? payload.replyContent.trim().slice(0, 300) : undefined;
+  const safeAvatar =
+    payload.actorAvatar && payload.actorAvatar.length <= AVATAR_MAX_LENGTH
+      ? payload.actorAvatar
+      : undefined;
 
   let message = '';
   if (payload.type === 'character_visit') {
@@ -407,6 +430,7 @@ export const createOwnerNotification = async (payload: {
         type: payload.type,
         actorId: payload.actorId,
         actorName,
+        actorAvatar: safeAvatar,
         message: message.slice(0, 500),
         characterId: payload.characterId,
         characterName: charName,
@@ -426,6 +450,7 @@ export const createUserCommentNotification = async (payload: {
   recipientId: string;
   actorId: string;
   actorName: string;
+  actorAvatar?: string;
   isOwnerActor: boolean;
   characterId: string;
   characterName: string;
@@ -447,6 +472,10 @@ export const createUserCommentNotification = async (payload: {
     : payload.actorName.trim().slice(0, 80) || 'Thành viên';
   const charName = payload.characterName.trim().slice(0, 100) || 'Nhân vật';
   const trimmedReply = payload.replyContent ? payload.replyContent.trim().slice(0, 300) : undefined;
+  const safeAvatar =
+    payload.actorAvatar && payload.actorAvatar.length <= AVATAR_MAX_LENGTH
+      ? payload.actorAvatar
+      : undefined;
 
   let message = '';
   if (payload.type === 'comment_like') {
@@ -466,6 +495,7 @@ export const createUserCommentNotification = async (payload: {
         recipientId: payload.recipientId,
         actorId: payload.actorId,
         actorName: resolvedActorName,
+        actorAvatar: safeAvatar,
         isOwnerActor: payload.isOwnerActor,
         message: message.slice(0, 500),
         characterId: payload.characterId,
@@ -592,6 +622,7 @@ export function subscribeToNotifications(
             type: d.type,
             actorId: d.actorId,
             actorName: d.actorName,
+            actorAvatar: d.actorAvatar,
             message: d.message,
             characterId: d.characterId,
             characterName: d.characterName,
@@ -624,6 +655,7 @@ export function subscribeToNotifications(
             type: d.type || 'new_character',
             actorId: d.actorId,
             actorName: d.actorName || 'Phục Hi Đinh',
+            actorAvatar: d.actorAvatar,
             isOwnerActor: true,
             message: d.message,
             characterId: d.characterId,
@@ -657,6 +689,7 @@ export function subscribeToNotifications(
           type: d.type,
           actorId: d.actorId,
           actorName: d.actorName,
+          actorAvatar: d.actorAvatar,
           isOwnerActor: !!d.isOwnerActor,
           message: d.message,
           characterId: d.characterId,

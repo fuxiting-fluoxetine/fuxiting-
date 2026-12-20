@@ -62,6 +62,7 @@ export interface AppNotification {
     | 'comment_reply';
   actorId: string;
   actorName: string;
+  actorAvatar?: string;
   isOwnerActor?: boolean;
   message: string;
   characterId: string;

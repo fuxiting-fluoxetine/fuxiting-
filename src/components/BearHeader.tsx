@@ -13,35 +13,116 @@ interface BearHeaderProps {
   onRequireAuth?: () => void;
 }
 
+const DAILY_MAX_RECOMMENDATIONS = 2;
+const CLICKS_PER_RECOMMENDATION = 5;
+
+interface BearDailyState {
+  date: string;
+  rawClickCount: number;
+  recommendedCharIds: string[];
+}
+
+function getTodayKey(): string {
+  return new Date().toDateString();
+}
+
+function getBearStorageKey(user: any): string {
+  return user?.uid ? `bear_daily_state_${user.uid}` : 'bear_daily_state_guest';
+}
+
+function loadBearDailyState(user: any): BearDailyState {
+  const today = getTodayKey();
+  const raw = safeGetItem(getBearStorageKey(user));
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (
+        parsed &&
+        parsed.date === today &&
+        typeof parsed.rawClickCount === 'number' &&
+        Array.isArray(parsed.recommendedCharIds)
+      ) {
+        return {
+          date: today,
+          rawClickCount: Math.max(0, parsed.rawClickCount),
+          recommendedCharIds: parsed.recommendedCharIds.filter(
+            (id: unknown): id is string => typeof id === 'string' && id.length > 0
+          ).slice(0, DAILY_MAX_RECOMMENDATIONS),
+        };
+      }
+    } catch {
+      // ignore corrupted cache
+    }
+  }
+  return {
+    date: today,
+    rawClickCount: 0,
+    recommendedCharIds: [],
+  };
+}
+
+function saveBearDailyState(user: any, state: BearDailyState): void {
+  safeSetItem(getBearStorageKey(user), JSON.stringify(state));
+}
+
 export default function BearHeader({ characters, onSelectCharacter, user, onRequireAuth }: BearHeaderProps) {
   const [isGiggling, setIsGiggling] = useState(false);
   const [rawClickCount, setRawClickCount] = useState(0);
+  const [recommendedIds, setRecommendedIds] = useState<string[]>([]);
   const [randomChars, setRandomChars] = useState<Character[]>([]);
-  const [isExploded, setIsExploded] = useState(false);
-  const [isSleeping, setIsSleeping] = useState(() => {
-    return false;
-  });
+  const [isExploded] = useState(false);
+  const [isSleeping, setIsSleeping] = useState(false);
   const [hasNoMatch, setHasNoMatch] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [showAccountBanner, setShowAccountBanner] = useState(true);
+  const toastTimeoutRef = React.useRef<number | null>(null);
+
+  const showBearToast = (msg: string, duration = 2800) => {
+    setToastMessage(msg);
+    if (toastTimeoutRef.current) window.clearTimeout(toastTimeoutRef.current);
+    toastTimeoutRef.current = window.setTimeout(() => {
+      setToastMessage(null);
+    }, duration);
+  };
 
   useEffect(() => {
     const timer = setTimeout(() => {
       setShowAccountBanner(false);
     }, 4400);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      if (toastTimeoutRef.current) window.clearTimeout(toastTimeoutRef.current);
+    };
   }, []);
 
-  // --- Sync Bear State when User changes ---
+  // --- Sync Bear State when User changes (auto-resets on a new day) ---
   useEffect(() => {
-    setRawClickCount(0);
-    setRandomChars([]);
+    if (!user) {
+      setRawClickCount(0);
+      setRecommendedIds([]);
+      setRandomChars([]);
+      setHasNoMatch(false);
+      setIsSleeping(false);
+      return;
+    }
+    const daily = loadBearDailyState(user);
+    setRawClickCount(daily.rawClickCount);
+    setRecommendedIds(daily.recommendedCharIds);
     setHasNoMatch(false);
+    setIsSleeping(daily.recommendedCharIds.length >= DAILY_MAX_RECOMMENDATIONS);
+  }, [user?.uid]);
 
-    const storageKey = user ? `last_exploded_date_${user.uid}` : 'last_exploded_date';
-    const isExplodedToday = safeGetItem(storageKey) === new Date().toDateString();
-    setIsSleeping(isExplodedToday);
-  }, [user]);
+  // --- Hydrate recommended character objects when characters load/update ---
+  useEffect(() => {
+    if (!user || recommendedIds.length === 0) {
+      setRandomChars([]);
+      return;
+    }
+    const resolved = recommendedIds
+      .map((id) => characters.find((c) => c.id === id))
+      .filter((c): c is Character => !!c);
+    setRandomChars(resolved);
+  }, [user?.uid, recommendedIds, characters]);
 
   const handleBearClick = () => {
     if (!user) {
@@ -49,91 +130,92 @@ export default function BearHeader({ characters, onSelectCharacter, user, onRequ
       onRequireAuth?.();
       return;
     }
-    // Check if user already exploded it today
-    const storageKey = user ? `last_exploded_date_${user.uid}` : 'last_exploded_date';
-    const lastExplodedDate = safeGetItem(storageKey);
-    const today = new Date().toDateString();
-    if (lastExplodedDate === today) {
+
+    // Re-check stored daily state so crossing midnight automatically resets progress
+    const today = getTodayKey();
+    const daily = loadBearDailyState(user);
+
+    if (daily.recommendedCharIds.length >= DAILY_MAX_RECOMMENDATIONS) {
       playError();
+      setRawClickCount(daily.rawClickCount);
+      setRecommendedIds(daily.recommendedCharIds);
       setIsSleeping(true);
-      setToastMessage('Gấu đã mệt rồi, hẹn bạn ngày mai nhé!');
-      setTimeout(() => {
-        setToastMessage(null);
-      }, 2500);
+      showBearToast('đã đề xuất đủ 2/2 nhân vật rồi, hẹn bạn ngày mai nhé!');
       return;
     }
 
-    if (isExploded) return; // Disallow interaction during explosion
+    if (isExploded) return;
 
     playGiggle();
     setIsGiggling(true);
+    setTimeout(() => setIsGiggling(false), 800);
 
-    const nextCount = rawClickCount + 1;
-    setRawClickCount(nextCount);
+    const nextCount = daily.rawClickCount + 1;
+    const isRecommendationStep = nextCount % CLICKS_PER_RECOMMENDATION === 0;
 
-    if (nextCount === 5) {
-      // 1st official click: Randomly select 1 public character
-      const publicChars = characters.filter(c => c.privacy === 'public');
-      if (publicChars.length > 0) {
-        const randomIndex = Math.floor(Math.random() * publicChars.length);
-        const selected = publicChars[randomIndex];
-        setRandomChars([selected]);
-        setHasNoMatch(false);
-        playSuccess();
-      } else {
-        setRandomChars([]);
-        setHasNoMatch(true); // "không có nhân vật phù hợp"
-        playError();
-      }
-    } else if (nextCount === 10) {
-      // 2nd official click: Randomly select a second public character
-      const publicChars = characters.filter(c => c.privacy === 'public');
-      if (publicChars.length > 0) {
-        const currentIds = randomChars.map(c => c.id);
-        const remainingChars = publicChars.filter(c => !currentIds.includes(c.id));
-        
-        let selected: Character;
-        if (remainingChars.length > 0) {
-          const randomIndex = Math.floor(Math.random() * remainingChars.length);
-          selected = remainingChars[randomIndex];
-        } else {
-          // If only 1 public character exists, we can repeat it or just keep it
-          const randomIndex = Math.floor(Math.random() * publicChars.length);
-          selected = publicChars[randomIndex];
-        }
-
-        setRandomChars(prev => {
-          // Prevent duplicating same if only 1 public character exists overall
-          if (prev.some(p => p.id === selected.id)) {
-            return prev;
-          }
-          return [...prev, selected];
-        });
-        setHasNoMatch(false);
-        playSuccess();
-      } else {
-        setHasNoMatch(true);
-        playError();
-      }
-    } else if (nextCount === 15) {
-      // 3rd official click (15 raw clicks): Bear gets super angry and explodes!
-      setIsExploded(true);
-      playError();
-      setRawClickCount(0);
-      setRandomChars([]);
-      setHasNoMatch(false);
-      
-      // Mark as exploded for today
-      safeSetItem(storageKey, new Date().toDateString());
-      setIsSleeping(true);
-      
-      // Regenerate after 1.5s
-      setTimeout(() => {
-        setIsExploded(false);
-      }, 1500);
+    if (!isRecommendationStep) {
+      const updatedState: BearDailyState = {
+        date: today,
+        rawClickCount: nextCount,
+        recommendedCharIds: daily.recommendedCharIds,
+      };
+      setRawClickCount(nextCount);
+      setRecommendedIds(daily.recommendedCharIds);
+      saveBearDailyState(user, updatedState);
+      return;
     }
 
-    setTimeout(() => setIsGiggling(false), 800);
+    // Every 5th click -> recommend 1 public character and navigate directly to it
+    const publicChars = characters.filter((c) => c.privacy === 'public');
+    if (publicChars.length === 0) {
+      const rollbackCount = nextCount - CLICKS_PER_RECOMMENDATION;
+      const rollbackState: BearDailyState = {
+        date: today,
+        rawClickCount: rollbackCount,
+        recommendedCharIds: daily.recommendedCharIds,
+      };
+      setRawClickCount(rollbackCount);
+      saveBearDailyState(user, rollbackState);
+      setHasNoMatch(true);
+      playError();
+      showBearToast('Chưa có nhân vật công khai nào để đề xuất.');
+      return;
+    }
+
+    const remainingChars = publicChars.filter(
+      (c) => !daily.recommendedCharIds.includes(c.id)
+    );
+    const pool = remainingChars.length > 0 ? remainingChars : publicChars;
+    const selected = pool[Math.floor(Math.random() * pool.length)];
+
+    const nextIds = [...daily.recommendedCharIds, selected.id].slice(
+      0,
+      DAILY_MAX_RECOMMENDATIONS
+    );
+    const updatedState: BearDailyState = {
+      date: today,
+      rawClickCount: nextCount,
+      recommendedCharIds: nextIds,
+    };
+
+    setRawClickCount(nextCount);
+    setRecommendedIds(nextIds);
+    setHasNoMatch(false);
+    setIsSleeping(nextIds.length >= DAILY_MAX_RECOMMENDATIONS);
+    saveBearDailyState(user, updatedState);
+    playSuccess();
+
+    if (nextIds.length >= DAILY_MAX_RECOMMENDATIONS) {
+      showBearToast(
+        `Đề xuất 2/2: ${selected.name}! Nhấn vào tên bên dưới để xem (reset vào ngày mai).`,
+        3600
+      );
+    } else {
+      showBearToast(
+        `Đề xuất 1/2: ${selected.name}! Nhấn vào tên bên dưới để xem nhé.`,
+        3200
+      );
+    }
   };
 
   const handleCharClick = (char: Character) => {
@@ -320,23 +402,27 @@ export default function BearHeader({ characters, onSelectCharacter, user, onRequ
             >
               <span>ÔI VL!</span>
             </motion.div>
-          ) : rawClickCount > 0 ? (
+          ) : rawClickCount > 0 || recommendedIds.length > 0 ? (
             <motion.div
               key="charging"
               initial={{ opacity: 0, y: -5 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0 }}
               className={`text-xs font-bold px-3 py-1 rounded-full shadow-xs ${
-                rawClickCount < 5
-                  ? 'bg-pink-100 text-pink-dark border border-pink-200'
-                  : rawClickCount < 10
-                    ? 'bg-pink-200 text-pink-deep border border-pink-300'
-                    : 'bg-red-100 text-red-600 border border-red-200'
+                recommendedIds.length >= DAILY_MAX_RECOMMENDATIONS
+                  ? 'bg-stone-100 text-stone-500 border border-stone-200'
+                  : rawClickCount < CLICKS_PER_RECOMMENDATION
+                    ? 'bg-pink-100 text-pink-dark border border-pink-200'
+                    : 'bg-pink-200 text-pink-deep border border-pink-300'
               }`}
             >
-              {rawClickCount < 5 && `Đang tìm nhân vật: ${rawClickCount}/5...`}
-              {rawClickCount >= 5 && rawClickCount < 10 && `Đang tìm nhân vật tiếp theo: ${rawClickCount}/10...`}
-              {rawClickCount >= 10 && rawClickCount < 15 && `Đã đủ link, tôi không tìm nữa... ${rawClickCount}/15...`}
+              {recommendedIds.length >= DAILY_MAX_RECOMMENDATIONS
+                ? `Đã đề xuất đủ ${DAILY_MAX_RECOMMENDATIONS}/${DAILY_MAX_RECOMMENDATIONS} hôm nay (reset vào ngày mai)`
+                : rawClickCount < CLICKS_PER_RECOMMENDATION
+                  ? `Đang tìm nhân vật: ${rawClickCount}/${CLICKS_PER_RECOMMENDATION}...`
+                  : rawClickCount === CLICKS_PER_RECOMMENDATION
+                    ? `Đã đề xuất 1/${DAILY_MAX_RECOMMENDATIONS} hôm nay — nhấn thêm ${CLICKS_PER_RECOMMENDATION} lần để tìm tiếp!`
+                    : `Đang tìm nhân vật tiếp theo: ${rawClickCount}/${CLICKS_PER_RECOMMENDATION * DAILY_MAX_RECOMMENDATIONS}...`}
             </motion.div>
           ) : null}
         </AnimatePresence>

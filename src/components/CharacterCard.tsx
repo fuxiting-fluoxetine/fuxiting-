@@ -434,10 +434,8 @@ export default function CharacterCard({ character, isOwner, isAuthenticated, isH
           )}
 
           {/* Link / Password Form Section */}
-          <div className="mt-auto pt-2 flex flex-col gap-1">
-            {(character.linkUrl || (Array.isArray(character.extraLinks) && character.extraLinks.length > 0)) && (
-              <span className="font-bold text-pink-dark">Liên kết:</span>
-            )}
+          <div className="mt-auto pt-2 flex flex-col gap-1.5">
+            <span className="font-bold text-pink-dark">Liên kết:</span>
             <AnimatePresence mode="wait">
               {showPasswordForm ? (
                 <motion.form
@@ -495,7 +493,7 @@ export default function CharacterCard({ character, isOwner, isAuthenticated, isH
                   {shakeError && <span className="text-[10px] text-pink-deep font-bold text-center">Sai đáp án rồi bạn ơi!</span>}
                 </motion.form>
               ) : (
-                (character.linkUrl || character.creatorUrl || (Array.isArray(character.extraLinks) && character.extraLinks.length > 0)) ? (
+                (character.linkUrl || (Array.isArray(character.extraLinks) && character.extraLinks.length > 0)) ? (
                   <motion.div
                     key="link-button"
                     initial={{ opacity: 0 }}
@@ -560,31 +558,31 @@ export default function CharacterCard({ character, isOwner, isAuthenticated, isH
                             </a>
                           ) : null
                         ))}
-                        {(character.creatorUrl || "https://www.facebook.com/lynz.kawaii") && (
-                          <a
-                            href={(character.creatorUrl || "https://www.facebook.com/lynz.kawaii").startsWith('http') ? (character.creatorUrl || "https://www.facebook.com/lynz.kawaii") : `https://${character.creatorUrl || "https://www.facebook.com/lynz.kawaii"}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="w-full inline-flex items-center justify-center gap-1.5 bg-pink-light border-2 border-pink-medium text-pink-dark hover:bg-pink-medium hover:text-white text-xs font-bold py-2.5 px-3 rounded-xl cursor-pointer transition-all shadow-xs hover:shadow-sm"
-                            onClick={(e) => {
-                              playPop();
-                              if (!isAuthenticated) {
-                                e.preventDefault();
-                                onRequireAuth();
-                                return;
-                              }
-                              onVisitCharacter?.(character);
-                            }}
-                          >
-                            <span>Facebook creator</span>
-                          </a>
-                        )}
                       </div>
                     )}
                   </motion.div>
                 ) : null
               )}
             </AnimatePresence>
+
+            {/* Facebook creator link stays unlocked and visible even for password-protected characters */}
+            <a
+              href={(character.creatorUrl || "https://www.facebook.com/lynz.kawaii").startsWith('http') ? (character.creatorUrl || "https://www.facebook.com/lynz.kawaii") : `https://${character.creatorUrl || "https://www.facebook.com/lynz.kawaii"}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full inline-flex items-center justify-center gap-1.5 bg-pink-light border-2 border-pink-medium text-pink-dark hover:bg-pink-medium hover:text-white text-xs font-bold py-2.5 px-3 rounded-xl cursor-pointer transition-all shadow-xs hover:shadow-sm"
+              onClick={(e) => {
+                playPop();
+                if (!isAuthenticated) {
+                  e.preventDefault();
+                  onRequireAuth();
+                  return;
+                }
+                onVisitCharacter?.(character);
+              }}
+            >
+              <span>Facebook creator</span>
+            </a>
 
             {/* Heart/Recommendation & Comment Buttons */}
             <div className="mt-2 flex items-center justify-center gap-6 relative">

@@ -41,6 +41,8 @@ interface FirebaseContextType {
   registerAccount: (payload: AuthPayload) => Promise<FakeUser>;
   loginAccount: (payload: LoginPayload) => Promise<FakeUser>;
   updateUserAvatar: (avatarUrl: string) => Promise<void>;
+  updateUserUsername: (newUsername: string) => Promise<FakeUser>;
+  updateUserPassword: (currentPassword: string, newPassword: string) => Promise<void>;
   logOut: () => Promise<void>;
 }
 
@@ -338,13 +340,182 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setUser(updatedUser);
   };
 
+  const updateUserUsername = async (newUsername: string): Promise<FakeUser> => {
+    if (!user) throw new Error('NOT_AUTHENTICATED');
+    const trimmed = newUsername.trim();
+    const newLower = trimmed.toLowerCase();
+
+    if (!validateUsernameFormat(trimmed)) {
+      throw new Error('INVALID_USERNAME');
+    }
+
+    const accountRef = doc(db, 'accounts', user.uid);
+    const localAccounts = loadLocalAccounts();
+    let currentAccount: StoredAccount | null = localAccounts[user.uid] || null;
+
+    try {
+      const accountSnap = await getDoc(accountRef);
+      if (accountSnap.exists()) {
+        currentAccount = accountSnap.data() as StoredAccount;
+      }
+    } catch (error) {
+      handleFirestoreError(error, OperationType.GET, `accounts/${user.uid}`);
+    }
+
+    if (!currentAccount) {
+      throw new Error('ACCOUNT_NOT_FOUND');
+    }
+
+    if (currentAccount.username === trimmed) {
+      return user;
+    }
+
+    const oldLower = currentAccount.usernameLower;
+    const [oldUsernameDocId, newUsernameDocId] = await Promise.all([
+      buildUsernameDocId(oldLower),
+      buildUsernameDocId(newLower),
+    ]);
+
+    if (newLower !== oldLower) {
+      if (
+        Object.values(localAccounts).some(
+          (acc) => acc.uid !== user.uid && acc.usernameLower === newLower
+        )
+      ) {
+        throw new Error('USERNAME_EXISTS');
+      }
+
+      let newUsernameSnap;
+      try {
+        newUsernameSnap = await getDoc(doc(db, 'usernames', newUsernameDocId));
+      } catch (error) {
+        handleFirestoreError(error, OperationType.GET, `usernames/${newUsernameDocId}`);
+      }
+
+      if (newUsernameSnap.exists()) {
+        const existingData = newUsernameSnap.data() as { uid?: string };
+        if (existingData?.uid !== user.uid) {
+          throw new Error('USERNAME_EXISTS');
+        }
+      }
+
+      try {
+        const batch = writeBatch(db);
+        batch.set(doc(db, 'usernames', newUsernameDocId), {
+          uid: user.uid,
+          username: trimmed,
+          usernameLower: newLower,
+          createdAt: new Date().toISOString(),
+        });
+        batch.delete(doc(db, 'usernames', oldUsernameDocId));
+        batch.update(accountRef, {
+          username: trimmed,
+          usernameLower: newLower,
+        });
+        await batch.commit();
+      } catch (error) {
+        handleFirestoreError(error, OperationType.UPDATE, `accounts/${user.uid}`);
+      }
+    } else {
+      // Only letter casing changed
+      try {
+        const batch = writeBatch(db);
+        const existingSnap = await getDoc(doc(db, 'usernames', oldUsernameDocId));
+        if (existingSnap.exists()) {
+          batch.update(doc(db, 'usernames', oldUsernameDocId), { username: trimmed });
+        } else {
+          batch.set(doc(db, 'usernames', oldUsernameDocId), {
+            uid: user.uid,
+            username: trimmed,
+            usernameLower: newLower,
+            createdAt: currentAccount.createdAt,
+          });
+        }
+        batch.update(accountRef, { username: trimmed });
+        await batch.commit();
+      } catch (error) {
+        handleFirestoreError(error, OperationType.UPDATE, `accounts/${user.uid}`);
+      }
+    }
+
+    const updatedAccount: StoredAccount = {
+      ...currentAccount,
+      username: trimmed,
+      usernameLower: newLower,
+    };
+    saveLocalAccount(updatedAccount);
+
+    const updatedUser: FakeUser = { ...user, displayName: trimmed };
+    safeSetItem(CURRENT_USER_STORAGE_KEY, JSON.stringify(updatedUser));
+    setUser(updatedUser);
+    return updatedUser;
+  };
+
+  const updateUserPassword = async (currentPassword: string, newPassword: string): Promise<void> => {
+    if (!user) throw new Error('NOT_AUTHENTICATED');
+    if (!validatePasswordFormat(newPassword)) {
+      throw new Error('INVALID_PASSWORD_FORMAT');
+    }
+
+    const accountRef = doc(db, 'accounts', user.uid);
+    const localAccounts = loadLocalAccounts();
+    let currentAccount: StoredAccount | null = localAccounts[user.uid] || null;
+
+    try {
+      const accountSnap = await getDoc(accountRef);
+      if (accountSnap.exists()) {
+        currentAccount = accountSnap.data() as StoredAccount;
+      }
+    } catch (error) {
+      handleFirestoreError(error, OperationType.GET, `accounts/${user.uid}`);
+    }
+
+    if (!currentAccount) {
+      throw new Error('ACCOUNT_NOT_FOUND');
+    }
+
+    const [currentHash, newHash] = await Promise.all([
+      hashPassword(currentPassword),
+      hashPassword(newPassword),
+    ]);
+
+    if (currentAccount.passwordHash !== currentHash) {
+      throw new Error('INVALID_CURRENT_PASSWORD');
+    }
+    if (currentAccount.passwordHash === newHash) {
+      throw new Error('SAME_PASSWORD');
+    }
+
+    try {
+      await updateDoc(accountRef, { passwordHash: newHash });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `accounts/${user.uid}`);
+    }
+
+    saveLocalAccount({
+      ...currentAccount,
+      passwordHash: newHash,
+    });
+  };
+
   const logOut = async () => {
     safeRemoveItem(CURRENT_USER_STORAGE_KEY);
     setUser(null);
   };
 
   return (
-    <FirebaseContext.Provider value={{ user, loading, registerAccount, loginAccount, updateUserAvatar, logOut }}>
+    <FirebaseContext.Provider
+      value={{
+        user,
+        loading,
+        registerAccount,
+        loginAccount,
+        updateUserAvatar,
+        updateUserUsername,
+        updateUserPassword,
+        logOut,
+      }}
+    >
       {!loading && children}
     </FirebaseContext.Provider>
   );

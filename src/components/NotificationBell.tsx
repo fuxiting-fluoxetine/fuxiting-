@@ -10,10 +10,12 @@ import {
   subscribeToNotifications,
 } from '../utils/api';
 import { playPop } from '../utils/audio';
+import { getAutoAvatarUrl } from '../utils/avatar';
 
 interface NotificationBellProps {
   userId: string | null;
   isOwner: boolean;
+  ownerAvatar?: string;
   onRequireAuth: () => void;
   onSelectNotification: (notification: AppNotification) => void;
 }
@@ -33,6 +35,7 @@ function formatTimeAgo(isoDate: string): string {
 export default function NotificationBell({
   userId,
   isOwner,
+  ownerAvatar,
   onRequireAuth,
   onSelectNotification,
 }: NotificationBellProps) {
@@ -127,21 +130,33 @@ export default function NotificationBell({
   const renderIcon = (notif: AppNotification) => {
     switch (notif.type) {
       case 'new_character':
-        return { bg: 'bg-purple-100 text-purple-600', icon: <Sparkles size={13} /> };
+        return { bg: 'bg-purple-100 text-purple-600', icon: <Sparkles size={10} /> };
       case 'character_link_update':
-        return { bg: 'bg-amber-100 text-amber-600', icon: <Link2 size={13} /> };
+        return { bg: 'bg-amber-100 text-amber-600', icon: <Link2 size={10} /> };
       case 'character_visit':
-        return { bg: 'bg-emerald-100 text-emerald-600', icon: <Eye size={13} /> };
+        return { bg: 'bg-emerald-100 text-emerald-600', icon: <Eye size={10} /> };
       case 'character_nomination':
-        return { bg: 'bg-pink-100 text-pink-dark', icon: <Award size={13} /> };
+        return { bg: 'bg-pink-100 text-pink-dark', icon: <Award size={10} /> };
       case 'comment_like':
         return {
           bg: 'bg-rose-100 text-pink-deep',
-          icon: <Heart size={13} className="fill-pink-deep" />,
+          icon: <Heart size={10} className="fill-pink-deep" />,
         };
       default:
-        return { bg: 'bg-sky-100 text-sky-600', icon: <MessageCircle size={13} /> };
+        return { bg: 'bg-sky-100 text-sky-600', icon: <MessageCircle size={10} /> };
     }
+  };
+
+  const resolveActorAvatar = (notif: AppNotification) => {
+    if (notif.actorAvatar) return notif.actorAvatar;
+    if (
+      notif.isOwnerActor ||
+      notif.type === 'new_character' ||
+      notif.type === 'character_link_update'
+    ) {
+      if (ownerAvatar) return ownerAvatar;
+    }
+    return getAutoAvatarUrl(notif.actorName || 'PinkBear');
   };
 
   return (
@@ -230,8 +245,17 @@ export default function NotificationBell({
                           : 'bg-pink-light/25 hover:bg-pink-light/35'
                       }`}
                     >
-                      <div className={`mt-0.5 p-1.5 rounded-full shrink-0 ${iconInfo.bg}`}>
-                        {iconInfo.icon}
+                      <div className="relative shrink-0 mt-0.5">
+                        <img
+                          src={resolveActorAvatar(notif)}
+                          alt={notif.actorName}
+                          className="w-9 h-9 rounded-full object-cover border border-pink-light bg-white"
+                        />
+                        <span
+                          className={`absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full flex items-center justify-center border border-white shadow-xs ${iconInfo.bg}`}
+                        >
+                          {iconInfo.icon}
+                        </span>
                       </div>
 
                       <div className="flex-1 min-w-0">

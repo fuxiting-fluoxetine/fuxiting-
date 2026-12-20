@@ -137,6 +137,7 @@ export default function CommentsModal({
           recipientId: targetReply.authorId,
           actorId: viewerId,
           actorName: resolvedName,
+          actorAvatar: resolvedAvatar,
           isOwnerActor: isOwner,
           characterId: character.id,
           characterName: character.name,
@@ -152,6 +153,7 @@ export default function CommentsModal({
           type: 'comment_reply',
           actorId: viewerId,
           actorName: resolvedName,
+          actorAvatar: resolvedAvatar,
           characterId: character.id,
           characterName: character.name,
           commentId: created.id,
@@ -231,12 +233,15 @@ export default function CommentsModal({
         )
       );
 
+      const resolvedLikeAvatar = viewerAvatar || getAutoAvatarUrl(viewerName || 'PinkBear');
+
       if (!alreadyLiked && comment.authorId !== viewerId) {
         createUserCommentNotification({
           type: 'comment_like',
           recipientId: comment.authorId,
           actorId: viewerId,
           actorName: viewerName,
+          actorAvatar: resolvedLikeAvatar,
           isOwnerActor: isOwner,
           characterId: character.id,
           characterName: character.name,
@@ -251,6 +256,7 @@ export default function CommentsModal({
           type: 'comment_like',
           actorId: viewerId,
           actorName: viewerName,
+          actorAvatar: resolvedLikeAvatar,
           characterId: character.id,
           characterName: character.name,
           commentId: comment.id,

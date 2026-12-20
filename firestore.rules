@@ -75,10 +75,11 @@ service cloud.firestore {
 
     function isValidGlobalNotification(data) {
       return data.keys().hasAll(['type', 'actorId', 'actorName', 'message', 'characterId', 'characterName', 'createdAt'])
-        && data.keys().hasOnly(['type', 'actorId', 'actorName', 'message', 'characterId', 'characterName', 'createdAt'])
+        && data.keys().hasOnly(['type', 'actorId', 'actorName', 'actorAvatar', 'message', 'characterId', 'characterName', 'createdAt'])
         && (data.type == 'new_character' || data.type == 'character_link_update')
         && isValidId(data.actorId)
         && data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 80
+        && (!('actorAvatar' in data) || (data.actorAvatar is string && data.actorAvatar.size() <= 45000))
         && data.message is string && data.message.size() >= 1 && data.message.size() <= 300
         && isValidId(data.characterId)
         && data.characterName is string && data.characterName.size() >= 1 && data.characterName.size() <= 100
@@ -87,10 +88,11 @@ service cloud.firestore {
 
     function isValidOwnerNotification(data) {
       return data.keys().hasAll(['type', 'actorId', 'actorName', 'message', 'characterId', 'characterName', 'read', 'createdAt'])
-        && data.keys().hasOnly(['type', 'actorId', 'actorName', 'message', 'characterId', 'characterName', 'commentId', 'replyContent', 'read', 'createdAt'])
+        && data.keys().hasOnly(['type', 'actorId', 'actorName', 'actorAvatar', 'message', 'characterId', 'characterName', 'commentId', 'replyContent', 'read', 'createdAt'])
         && (data.type == 'character_visit' || data.type == 'character_nomination' || data.type == 'comment_like' || data.type == 'comment_reply')
         && isValidId(data.actorId)
         && data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 80
+        && (!('actorAvatar' in data) || (data.actorAvatar is string && data.actorAvatar.size() <= 45000))
         && data.message is string && data.message.size() >= 1 && data.message.size() <= 500
         && isValidId(data.characterId)
         && data.characterName is string && data.characterName.size() >= 1 && data.characterName.size() <= 100
@@ -102,12 +104,13 @@ service cloud.firestore {
 
     function isValidUserNotification(data, recipientId) {
       return data.keys().hasAll(['type', 'recipientId', 'actorId', 'actorName', 'message', 'characterId', 'characterName', 'commentId', 'read', 'createdAt'])
-        && data.keys().hasOnly(['type', 'recipientId', 'actorId', 'actorName', 'isOwnerActor', 'message', 'characterId', 'characterName', 'commentId', 'replyContent', 'read', 'createdAt'])
+        && data.keys().hasOnly(['type', 'recipientId', 'actorId', 'actorName', 'actorAvatar', 'isOwnerActor', 'message', 'characterId', 'characterName', 'commentId', 'replyContent', 'read', 'createdAt'])
         && (data.type == 'comment_like' || data.type == 'comment_reply')
         && isValidId(data.recipientId)
         && data.recipientId == recipientId
         && isValidId(data.actorId)
         && data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 80
+        && (!('actorAvatar' in data) || (data.actorAvatar is string && data.actorAvatar.size() <= 45000))
         && (!('isOwnerActor' in data) || data.isOwnerActor is bool)
         && data.message is string && data.message.size() >= 1 && data.message.size() <= 500
         && isValidId(data.characterId)
@@ -134,11 +137,8 @@ service cloud.firestore {
         && incoming().uid == existing().uid
         && incoming().email == existing().email
         && incoming().emailLower == existing().emailLower
-        && incoming().username == existing().username
-        && incoming().usernameLower == existing().usernameLower
-        && incoming().passwordHash == existing().passwordHash
         && incoming().createdAt == existing().createdAt
-        && incoming().diff(existing()).affectedKeys().hasOnly(['avatarUrl']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['avatarUrl', 'username', 'usernameLower', 'passwordHash']);
     }
 
     match /profiles/{profileId} {
@@ -149,6 +149,11 @@ service cloud.firestore {
     match /usernames/{usernameKey} {
       allow get: if isValidId(usernameKey);
       allow create: if isValidId(usernameKey) && isValidUsernameReservation(incoming());
+      allow update: if isValidId(usernameKey)
+        && isValidUsernameReservation(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(usernameKey);
     }
 
     match /characters/{characterId} {

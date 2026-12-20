@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { X, Camera, Sparkles } from 'lucide-react';
+import { X, Camera, Sparkles, Eye, EyeOff, Settings } from 'lucide-react';
 
 import { AppNotification, Character, CharacterCategory } from './types';
 import {
@@ -20,6 +20,7 @@ import AddCharacterModal from './components/AddCharacterModal';
 import CommentsModal from './components/CommentsModal';
 import YouTubeMusicBox from './components/YouTubeMusicBox';
 import NotificationBell from './components/NotificationBell';
+import AccountSettingsModal from './components/AccountSettingsModal';
 import { 
   playPop, playSuccess, playUnlock, playError 
 } from './utils/audio';
@@ -91,7 +92,15 @@ function getHashCharacterKey(): string | null {
 }
 
 export default function App() {
-  const { user, registerAccount, loginAccount, updateUserAvatar, logOut } = useFirebase();
+  const {
+    user,
+    registerAccount,
+    loginAccount,
+    updateUserAvatar,
+    updateUserUsername,
+    updateUserPassword,
+    logOut,
+  } = useFirebase();
   // --- Character State ---
   const [characters, setCharacters] = useState<Character[]>(DEFAULT_CHARACTERS);
 
@@ -156,6 +165,7 @@ export default function App() {
   const [registerUsername, setRegisterUsername] = useState('');
   const [loginIdentifier, setLoginIdentifier] = useState('');
   const [registerPassword, setRegisterPassword] = useState('');
+  const [showRegisterPassword, setShowRegisterPassword] = useState(false);
   const [registerAutoAvatarVariant, setRegisterAutoAvatarVariant] = useState(0);
   const [registerCustomAvatar, setRegisterCustomAvatar] = useState<string | null>(null);
   const [registerError, setRegisterError] = useState(false);
@@ -167,6 +177,7 @@ export default function App() {
       setRegisterError(false);
       setAuthMode('register');
       setLoginIdentifier('');
+      setShowRegisterPassword(false);
       setRegisterAutoAvatarVariant(0);
       setRegisterCustomAvatar(null);
     }
@@ -175,6 +186,7 @@ export default function App() {
   const [showAdminLogin, setShowAdminLogin] = useState(false);
   const [adminCreatorNameInput, setAdminCreatorNameInput] = useState('');
   const [adminPasswordInput, setAdminPasswordInput] = useState('');
+  const [showAdminPassword, setShowAdminPassword] = useState(false);
   const [adminLoginError, setAdminLoginError] = useState(false);
   const [adminLoginErrorMessage, setAdminLoginErrorMessage] = useState<string | null>(null);
   const [ownerAvatarDraft, setOwnerAvatarDraft] = useState<string>(() => loadInitialOwnerProfile().avatarUrl);
@@ -182,6 +194,7 @@ export default function App() {
   const [ownerAvatarPickedInModal, setOwnerAvatarPickedInModal] = useState(false);
 
   const [showAvatarModal, setShowAvatarModal] = useState(false);
+  const [showAccountSettings, setShowAccountSettings] = useState(false);
   const [avatarModalDraft, setAvatarModalDraft] = useState('');
   const [avatarModalVariant, setAvatarModalVariant] = useState(0);
   const [avatarModalError, setAvatarModalError] = useState<string | null>(null);
@@ -191,6 +204,7 @@ export default function App() {
     if (!showAdminLogin) {
       setAdminCreatorNameInput('');
       setAdminPasswordInput('');
+      setShowAdminPassword(false);
       setAdminLoginError(false);
       setAdminLoginErrorMessage(null);
       setOwnerAvatarPickedInModal(false);
@@ -207,7 +221,6 @@ export default function App() {
   }, [showAdminLogin]);
 
   useEffect(() => {
-    if (!isOwner) return;
     fetchPublicProfile(OWNER_UID)
       .then((remoteProfile) => {
         if (remoteProfile?.avatarUrl) {
@@ -302,6 +315,7 @@ export default function App() {
       type: 'character_visit',
       actorId: user.uid,
       actorName: user.displayName || 'Người dùng',
+      actorAvatar: user.avatarUrl || getAutoAvatarUrl(user.displayName || 'User'),
       characterId: char.id,
       characterName: char.name,
     }).catch((err) => {
@@ -392,6 +406,7 @@ export default function App() {
     setActiveCommentChar(null);
     setShowAddModal(false);
     setShowAdminLogin(false);
+    setShowAccountSettings(false);
     showToast('Đã đăng xuất tài khoản.');
   };
 
@@ -497,6 +512,7 @@ export default function App() {
         if (linksChanged) {
           createGlobalLinkUpdateNotification({
             actorId: activeViewerId,
+            actorAvatar: ownerProfile.avatarUrl,
             characterId: editingCharacter.id,
             characterName: characterData.name,
           }).catch((err) => {
@@ -523,6 +539,7 @@ export default function App() {
         if (createdCharacter?.id) {
           createGlobalUploadNotification({
             actorId: activeViewerId,
+            actorAvatar: ownerProfile.avatarUrl,
             characterId: createdCharacter.id,
             characterName: characterData.name,
           }).catch((err) => {
@@ -646,6 +663,7 @@ export default function App() {
           type: 'character_nomination',
           actorId: nominatorUid,
           actorName: activeViewerName || 'Người dùng',
+          actorAvatar: activeViewerAvatar,
           characterId: id,
           characterName: targetChar?.name || 'Nhân vật',
         }).catch((err) => {
@@ -769,6 +787,7 @@ export default function App() {
           <NotificationBell
             userId={activeViewerId || null}
             isOwner={effectiveIsOwner}
+            ownerAvatar={ownerProfile.avatarUrl}
             onRequireAuth={() => requireAuth()}
             onSelectNotification={(notif: AppNotification) => {
               if (!isAuthenticated) {
@@ -829,6 +848,18 @@ export default function App() {
                 <span className="whitespace-nowrap" title={user.displayName || 'User'}>
                   {formatCompactName(user.displayName || 'User', 5)}
                 </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    playPop();
+                    setShowAccountSettings(true);
+                  }}
+                  className="p-1 rounded-full hover:bg-pink-light text-pink-dark transition-colors cursor-pointer shrink-0"
+                  title="Cài đặt tài khoản"
+                  aria-label="Cài đặt tài khoản"
+                >
+                  <Settings size={14} />
+                </button>
                 <button onClick={handleUserLogout} className="hover:text-red-500 cursor-pointer underline whitespace-nowrap" title="Đăng xuất">
                   Thoát
                 </button>
@@ -1137,18 +1168,29 @@ export default function App() {
                   />
                 )}
 
-                <input
-                  id="password"
-                  name="password"
-                  type="password"
-                  minLength={6}
-                  placeholder="Mật khẩu (6+ ký tự, gồm chữ & số)..."
-                  value={registerPassword}
-                  onChange={(e) => setRegisterPassword(e.target.value)}
-                  className="w-full px-4 py-2 border-2 border-pink-light rounded-xl text-center text-sm font-semibold outline-none focus:border-pink-medium bg-pink-light/10"
-                  required
-                  autoComplete={authMode === 'register' ? 'new-password' : 'current-password'}
-                />
+                <div className="relative">
+                  <input
+                    id="password"
+                    name="password"
+                    type={showRegisterPassword ? 'text' : 'password'}
+                    minLength={6}
+                    placeholder="Mật khẩu (6+ ký tự, gồm chữ & số)..."
+                    value={registerPassword}
+                    onChange={(e) => setRegisterPassword(e.target.value)}
+                    className="w-full px-10 py-2 border-2 border-pink-light rounded-xl text-center text-sm font-semibold outline-none focus:border-pink-medium bg-pink-light/10"
+                    required
+                    autoComplete={authMode === 'register' ? 'new-password' : 'current-password'}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowRegisterPassword((prev) => !prev)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-pink-dark cursor-pointer transition-colors"
+                    aria-label={showRegisterPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                    title={showRegisterPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                  >
+                    {showRegisterPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
                 <div className="flex gap-2">
                   <button
                     type="button"
@@ -1309,14 +1351,25 @@ export default function App() {
                   autoFocus
                   required
                 />
-                <input
-                  type="password"
-                  placeholder="Mật khẩu chủ sở hữu..."
-                  value={adminPasswordInput}
-                  onChange={(e) => setAdminPasswordInput(e.target.value)}
-                  className="w-full px-4 py-2 border-2 border-pink-light rounded-xl text-center text-sm font-semibold outline-none focus:border-pink-medium bg-pink-light/10"
-                  required
-                />
+                <div className="relative">
+                  <input
+                    type={showAdminPassword ? 'text' : 'password'}
+                    placeholder="Mật khẩu chủ sở hữu..."
+                    value={adminPasswordInput}
+                    onChange={(e) => setAdminPasswordInput(e.target.value)}
+                    className="w-full px-10 py-2 border-2 border-pink-light rounded-xl text-center text-sm font-semibold outline-none focus:border-pink-medium bg-pink-light/10"
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowAdminPassword((prev) => !prev)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-pink-dark cursor-pointer transition-colors"
+                    aria-label={showAdminPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                    title={showAdminPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                  >
+                    {showAdminPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
                 <div className="flex gap-2">
                   <button
                     type="button"
@@ -1774,6 +1827,21 @@ export default function App() {
           setActiveCommentChar((prev) =>
             prev && prev.id === characterId ? { ...prev, commentsCount: nextCount } : prev
           );
+        }}
+      />
+
+      {/* Account Settings Modal (only for registered regular accounts) */}
+      <AccountSettingsModal
+        isOpen={!effectiveIsOwner && !!user && showAccountSettings}
+        onClose={() => setShowAccountSettings(false)}
+        currentUsername={user?.displayName || ''}
+        onUpdateUsername={async (nextUsername) => {
+          const updated = await updateUserUsername(nextUsername);
+          showToast(`Đã đổi username thành ${formatCompactName(updated.displayName || nextUsername, 5)}!`);
+        }}
+        onUpdatePassword={async (currPass, nextPass) => {
+          await updateUserPassword(currPass, nextPass);
+          showToast('Đã đổi mật khẩu thành công!');
         }}
       />
 
