@@ -20,6 +20,37 @@
         "timestamp": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "characterId", "timestamp"]
+    },
+    "Character": {
+      "title": "Character",
+      "description": "Archived character profile",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 100 },
+        "privacy": { "type": "string", "enum": ["public", "private"] },
+        "createdAt": { "type": "string" },
+        "nominations": { "type": "number" },
+        "commentsCount": { "type": "number" },
+        "extraLinks": { "type": "array" }
+      },
+      "required": ["name", "privacy", "createdAt"]
+    },
+    "CharacterComment": {
+      "title": "CharacterComment",
+      "description": "Comment on a character",
+      "type": "object",
+      "properties": {
+        "characterId": { "type": "string", "maxLength": 128 },
+        "authorId": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "isOwnerAuthor": { "type": "boolean" },
+        "content": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "likes": { "type": "number" },
+        "likedBy": { "type": "array" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["characterId", "authorId", "authorName", "content", "likes", "likedBy", "createdAt"]
     }
   },
   "firestore": {
@@ -30,6 +61,14 @@
     "/nominations/{nominationId}": {
       "schema": "Nomination",
       "description": "Nomination records"
+    },
+    "/characters/{characterId}": {
+      "schema": "Character",
+      "description": "Character profiles"
+    },
+    "/characters/{characterId}/comments/{commentId}": {
+      "schema": "CharacterComment",
+      "description": "Comments for each character"
     }
   }
 }

@@ -6,11 +6,13 @@ import { fetchCharacters, saveCharacter, updateCharacter, deleteCharacter } from
 import BearHeader from './components/BearHeader';
 import CharacterCard from './components/CharacterCard';
 import AddCharacterModal from './components/AddCharacterModal';
+import CommentsModal from './components/CommentsModal';
 import YouTubeMusicBox from './components/YouTubeMusicBox';
 import { 
   playPop, playSuccess, playUnlock, playError 
 } from './utils/audio';
 import { safeGetItem, safeSetItem, safeRemoveItem } from './utils/storage';
+import { matchesSharedCharacterKey } from './utils/characterLink';
 import { useFirebase } from './FirebaseProvider';
 import { db } from './firebase';
 import { collection, addDoc, query, where, getDocs, Timestamp, doc, updateDoc, setDoc, increment } from 'firebase/firestore';
@@ -18,8 +20,21 @@ import { collection, addDoc, query, where, getDocs, Timestamp, doc, updateDoc, s
 // Default cute characters with rich attributes
 const DEFAULT_CHARACTERS: Character[] = [];
 
+function getHashCharacterKey(): string | null {
+  if (typeof window === 'undefined') return null;
+  const hash = window.location.hash || '';
+  if (!hash.startsWith('#/')) return null;
+  const raw = hash.slice(2).trim();
+  if (!raw) return null;
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
 export default function App() {
-  const { user, registerWithNickname, logOut } = useFirebase();
+  const { user, registerWithNickname, loginWithNickname, logOut } = useFirebase();
   // --- Character State ---
   const [characters, setCharacters] = useState<Character[]>(DEFAULT_CHARACTERS);
 
@@ -78,6 +93,7 @@ export default function App() {
     return safeGetItem('pink_bear_owner_session') === 'true';
   });
   const [showRegisterModal, setShowRegisterModal] = useState(false);
+  const [authMode, setAuthMode] = useState<'register' | 'login'>('register');
   const [registerNickname, setRegisterNickname] = useState('');
   const [registerPassword, setRegisterPassword] = useState('');
   const [registerError, setRegisterError] = useState(false);
@@ -86,6 +102,8 @@ export default function App() {
   useEffect(() => {
     if (!showRegisterModal) {
       setRegisterErrorMessage(null);
+      setRegisterError(false);
+      setAuthMode('register');
     }
   }, [showRegisterModal]);
   const [showAdminLogin, setShowAdminLogin] = useState(false);
@@ -95,6 +113,38 @@ export default function App() {
   // --- Modal & Editing States ---
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingCharacter, setEditingCharacter] = useState<Character | null>(null);
+  const [activeCommentChar, setActiveCommentChar] = useState<Character | null>(null);
+  const effectiveIsOwner = !!user && isOwner;
+
+  // --- Shared Character Hash Routing (#/character-key) ---
+  const [sharedCharKey, setSharedCharKey] = useState<string | null>(() => getHashCharacterKey());
+  const characterGridRef = React.useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const handleHashChange = () => {
+      setSharedCharKey(getHashCharacterKey());
+    };
+    window.addEventListener('hashchange', handleHashChange);
+    return () => window.removeEventListener('hashchange', handleHashChange);
+  }, []);
+
+  useEffect(() => {
+    if (sharedCharKey && characters.length > 0 && characterGridRef.current) {
+      characterGridRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [sharedCharKey, characters.length]);
+
+  const clearSharedCharKey = () => {
+    playPop();
+    if (!user) {
+      requireAuth();
+      return;
+    }
+    setSharedCharKey(null);
+    if (typeof window !== 'undefined') {
+      window.history.replaceState({}, '', `${window.location.pathname}${window.location.search}`);
+    }
+  };
 
   // --- Sync Guest Nominations from localStorage to Firestore ---
   const syncNominations = async (userId: string) => {
@@ -145,9 +195,29 @@ export default function App() {
     setTimeout(() => setToastMessage(null), 3000);
   };
 
+  const requireAuth = (msg = 'Vui lòng đăng ký hoặc đăng nhập tài khoản để sử dụng!') => {
+    setAuthMode('register');
+    setShowRegisterModal(true);
+    showToast(msg);
+  };
+
+  const handleUserLogout = async () => {
+    playPop();
+    await logOut();
+    setActiveCommentChar(null);
+    setShowAddModal(false);
+    setShowAdminLogin(false);
+    showToast('Đã đăng xuất tài khoản.');
+  };
+
   // --- Admin Login/Logout ---
   const handleAdminLoginSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!user) {
+      setShowAdminLogin(false);
+      requireAuth();
+      return;
+    }
     if (adminPasswordInput === 'iamtotumac') {
       setIsOwner(true);
       safeSetItem('pink_bear_owner_session', 'true');
@@ -165,6 +235,10 @@ export default function App() {
 
   const handleAdminLogout = () => {
     playPop();
+    if (!user) {
+      requireAuth();
+      return;
+    }
     setIsOwner(false);
     safeRemoveItem('pink_bear_owner_session');
     showToast('Đã thoát chế độ Chủ sở hữu.');
@@ -173,7 +247,11 @@ export default function App() {
   // --- "+" Button click (Prompts for owner password if not logged in) ---
   const handlePlusBtnClick = () => {
     playPop();
-    if (isOwner) {
+    if (!user) {
+      requireAuth();
+      return;
+    }
+    if (effectiveIsOwner) {
       setEditingCharacter(null);
       setShowAddModal(true);
     } else {
@@ -184,6 +262,10 @@ export default function App() {
 
   // --- Form Submit: Create or Update Character ---
   const handleFormSubmit = async (characterData: Omit<Character, 'id' | 'createdAt'>) => {
+    if (!user) {
+      requireAuth();
+      return;
+    }
     try {
       if (editingCharacter) {
         // Edit mode
@@ -227,12 +309,20 @@ export default function App() {
 
   // --- Edit Card Request ---
   const handleEditRequest = (char: Character) => {
+    if (!user) {
+      requireAuth();
+      return;
+    }
     setEditingCharacter(char);
     setShowAddModal(true);
   };
 
   // --- Delete Card Request ---
   const handleDeleteRequest = async (id: string) => {
+    if (!user) {
+      requireAuth();
+      return;
+    }
     try {
       await deleteCharacter(id);
       setCharacters(prev => prev.filter(c => c.id !== id));
@@ -245,56 +335,13 @@ export default function App() {
 
   // --- Handle Nomination ---
   const handleNominate = async (id: string) => {
-    const now = new Date();
-    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-
     if (!user) {
-      // Guest nomination logic
-      try {
-        const guestNominationsStr = localStorage.getItem('guest_nominations');
-        let guestNominations = guestNominationsStr ? JSON.parse(guestNominationsStr) : [];
-        if (!Array.isArray(guestNominations)) {
-          guestNominations = [];
-        }
-
-        const todayNominationsForChar = guestNominations.filter((nom: any) => {
-          return nom.characterId === id && new Date(nom.timestamp) >= startOfToday;
-        });
-
-        if (todayNominationsForChar.length >= 2) {
-          showToast('Bạn đã hết lượt đề cử cho bé này trong hôm nay (Tối đa 2 lần)!');
-          return;
-        }
-
-        const newNom = {
-          characterId: id,
-          timestamp: now.toISOString()
-        };
-        guestNominations.push(newNom);
-        localStorage.setItem('guest_nominations', JSON.stringify(guestNominations));
-
-        try {
-          await setDoc(doc(db, 'characters', id), {
-            nominations: increment(1)
-          }, { merge: true });
-        } catch (err) {
-          console.error('Failed to update character nomination in Firestore', err);
-        }
-
-        setCharacters(prev =>
-          prev.map(c =>
-            c.id === id ? { ...c, nominations: (c.nominations || 0) + 1 } : c
-          )
-        );
-
-        showToast('Cảm ơn bạn đã đề cử! Hãy đăng ký nick name để lưu lượt tim nhé!');
-        setShowRegisterModal(true);
-      } catch (error) {
-        console.error('Error in guest nomination', error);
-        showToast('Lỗi khi đề cử!');
-      }
+      requireAuth();
       return;
     }
+
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
 
     // Registered user nomination logic
     const q = query(
@@ -359,6 +406,10 @@ export default function App() {
   // --- Copy invitation link ---
   const handleCopyLink = () => {
     playPop();
+    if (!user) {
+      requireAuth();
+      return;
+    }
     navigator.clipboard.writeText(window.location.href);
     showToast('Đã sao chép liên kết thế giới gấu hồng!');
   };
@@ -375,6 +426,10 @@ export default function App() {
 
   // --- Filtered and Sorted Characters ---
   const filteredCharacters = characters.filter(char => {
+    if (sharedCharKey) {
+      return matchesSharedCharacterKey(char, sharedCharKey);
+    }
+
     // Search match across multiple fields
     const tagsString = Array.isArray(char.tags) ? char.tags.join(' ') : '';
     const categoriesString = Array.isArray(char.categories) ? char.categories.join(' ') : '';
@@ -409,7 +464,7 @@ export default function App() {
       const ageInMs = Date.now() - createdAtMs;
       const ageInDays = ageInMs / (1000 * 60 * 60 * 24);
       matchesTab = !!char.isNew || (ageInDays >= -1 && ageInDays <= 7);
-    } else if (activeTab === 'BG' || activeTab === 'BL' || activeTab === 'Any-gender') {
+    } else if (activeTab === 'BG' || activeTab === 'BL' || activeTab === 'GL' || activeTab === 'Any-gender') {
       matchesTab = hasCategory(char, activeTab);
     }
 
@@ -464,15 +519,15 @@ export default function App() {
       {/* Upper Utility Navbar (Audio / Owner login) */}
       <nav className="w-full max-w-5xl mx-auto px-4 py-4 flex justify-between items-center z-20 relative">
         {/* Left: Audio-only YouTube Music Box */}
-        <YouTubeMusicBox />
+        <YouTubeMusicBox isAuthenticated={!!user} onRequireAuth={() => requireAuth()} />
 
         {/* Right: Owner/Admin controls & Sharing */}
         <div className="flex items-center gap-2">
-          {/* Google Auth Button */}
+          {/* Account Auth Button */}
           {user ? (
             <div className="flex items-center gap-2 bg-pink-light/30 px-3 py-1.5 rounded-full text-xs font-bold text-pink-dark">
               <span>{user.displayName || 'User'}</span>
-              <button onClick={logOut} className="hover:text-red-500 cursor-pointer underline" title="Đăng xuất">
+              <button onClick={handleUserLogout} className="hover:text-red-500 cursor-pointer underline" title="Đăng xuất">
                 Thoát
               </button>
             </div>
@@ -480,7 +535,11 @@ export default function App() {
             <motion.button
               whileHover={{ scale: 1.05 }}
               whileTap={{ scale: 0.95 }}
-              onClick={() => setShowRegisterModal(true)}
+              onClick={() => {
+                playPop();
+                setAuthMode('register');
+                setShowRegisterModal(true);
+              }}
               className="px-3 py-1.5 rounded-full border-2 border-pink-light text-xs font-bold text-pink-dark hover:bg-pink-light cursor-pointer shadow-xs"
             >
               Đăng ký
@@ -500,7 +559,7 @@ export default function App() {
 
           {/* Owner Session status indicator */}
           <AnimatePresence mode="wait">
-            {isOwner ? (
+            {effectiveIsOwner ? (
               <motion.div
                 key="owner-active"
                 initial={{ opacity: 0, scale: 0.9 }}
@@ -526,6 +585,10 @@ export default function App() {
                 whileHover={{ scale: 1.05 }}
                 onClick={() => {
                   playPop();
+                  if (!user) {
+                    requireAuth();
+                    return;
+                  }
                   setShowAdminLogin(true);
                 }}
                 className="flex items-center gap-1.5 bg-white border-2 border-pink-light hover:border-pink-medium text-stone-500 px-3.5 py-1.5 rounded-full text-xs font-bold cursor-pointer transition-all shadow-xs"
@@ -558,10 +621,12 @@ export default function App() {
               }`}
             >
               <h3 className="font-display text-lg font-bold text-pink-dark flex items-center justify-center gap-1.5 mb-2">
-                Đăng Ký Tài Khoản
+                {authMode === 'register' ? 'Đăng Ký Tài Khoản' : 'Đăng Nhập Tài Khoản'}
               </h3>
               <p className="text-xs text-stone-400 font-medium mb-4">
-                Nhập nick name và mật khẩu để tham gia vương quốc nhé!<br/>
+                {authMode === 'register'
+                  ? 'Nhập nick name và mật khẩu để tham gia vương quốc nhé!'
+                  : 'Nhập nick name và mật khẩu đã tạo để đăng nhập lại nhé!'}
               </p>
 
               <form onSubmit={async (e) => {
@@ -574,9 +639,8 @@ export default function App() {
                   setTimeout(() => setRegisterError(false), 800);
                   return;
                 }
-                
-                // Validate password length (min 6 characters)
-                if (registerPassword.length < 6) {
+
+                if (authMode === 'register' && registerPassword.length < 6) {
                   setRegisterErrorMessage('Mật khẩu phải dài tối thiểu 6 ký tự!');
                   setRegisterError(true);
                   setTimeout(() => setRegisterError(false), 800);
@@ -591,17 +655,34 @@ export default function App() {
                   .join(' ');
 
                 try {
-                  await registerWithNickname(formattedNickname, registerPassword);
+                  if (authMode === 'register') {
+                    await registerWithNickname(formattedNickname, registerPassword);
+                    showToast(`Chào mừng ${formattedNickname}!`);
+                  } else {
+                    const loggedInUser = await loginWithNickname(registerNickname.trim(), registerPassword);
+                    showToast(`Chào mừng ${loggedInUser.displayName || formattedNickname} quay lại!`);
+                  }
                   setShowRegisterModal(false);
                   setRegisterNickname('');
                   setRegisterPassword('');
-                  showToast(`Chào mừng ${formattedNickname}!`);
                   playSuccess();
-                } catch (error) {
+                } catch (error: any) {
                   console.error(error);
                   setRegisterError(true);
                   setTimeout(() => setRegisterError(false), 800);
-                  setRegisterErrorMessage('Đăng ký thất bại, vui lòng thử lại nhé!');
+                  if (error?.message === 'ACCOUNT_EXISTS') {
+                    setRegisterErrorMessage('Nick name này đã có tài khoản rồi! Hãy chọn Đăng nhập nhé.');
+                  } else if (error?.message === 'ACCOUNT_NOT_FOUND') {
+                    setRegisterErrorMessage('Không tìm thấy tài khoản với nick name này!');
+                  } else if (error?.message === 'INVALID_PASSWORD') {
+                    setRegisterErrorMessage('Sai mật khẩu rồi! Vui lòng kiểm tra lại nhé.');
+                  } else {
+                    setRegisterErrorMessage(
+                      authMode === 'register'
+                        ? 'Đăng ký thất bại, vui lòng thử lại nhé!'
+                        : 'Đăng nhập thất bại, vui lòng thử lại nhé!'
+                    );
+                  }
                   playError();
                 }
               }} className="space-y-3">
@@ -630,12 +711,12 @@ export default function App() {
                   id="password"
                   name="password"
                   type="password"
-                  placeholder="Mật khẩu bí mật..."
+                  placeholder={authMode === 'register' ? 'Mật khẩu bí mật...' : 'Mật khẩu của bạn...'}
                   value={registerPassword}
                   onChange={(e) => setRegisterPassword(e.target.value)}
                   className="w-full px-4 py-2 border-2 border-pink-light rounded-xl text-center text-sm font-semibold outline-none focus:border-pink-medium bg-pink-light/10"
                   required
-                  autoComplete="new-password"
+                  autoComplete={authMode === 'register' ? 'new-password' : 'current-password'}
                 />
                 <div className="flex gap-2">
                   <button
@@ -649,10 +730,46 @@ export default function App() {
                     type="submit"
                     className="flex-1 py-2 bg-pink-dark text-white font-bold rounded-xl hover:bg-pink-deep cursor-pointer transition-colors text-xs"
                   >
-                    Đăng ký
+                    {authMode === 'register' ? 'Đăng ký' : 'Đăng nhập'}
                   </button>
                 </div>
               </form>
+
+              <p className="mt-4 text-xs text-stone-500 font-medium">
+                {authMode === 'register' ? (
+                  <>
+                    Đã có tài khoản?{' '}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playPop();
+                        setAuthMode('login');
+                        setRegisterErrorMessage(null);
+                        setRegisterError(false);
+                      }}
+                      className="text-pink-dark font-bold hover:underline cursor-pointer"
+                    >
+                      Đăng nhập
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    Chưa có tài khoản?{' '}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playPop();
+                        setAuthMode('register');
+                        setRegisterErrorMessage(null);
+                        setRegisterError(false);
+                      }}
+                      className="text-pink-dark font-bold hover:underline cursor-pointer"
+                    >
+                      Đăng ký
+                    </button>
+                  </>
+                )}
+              </p>
             </motion.div>
           </div>
         )}
@@ -722,7 +839,18 @@ export default function App() {
       </AnimatePresence>
 
       {/* Main Beautiful Header with animated floating bear */}
-      <BearHeader characters={characters} onSelectCharacter={(name) => setSearchQuery(name)} user={user} />
+      <BearHeader
+        characters={characters}
+        onSelectCharacter={(name) => {
+          if (!user) {
+            requireAuth();
+            return;
+          }
+          setSearchQuery(name);
+        }}
+        user={user}
+        onRequireAuth={() => requireAuth()}
+      />
 
       {/* Content Toolbar (Search bar + Filters + Add button) */}
       <div className="w-full max-w-4xl mx-auto px-4 mb-8 z-10 relative">
@@ -748,7 +876,18 @@ export default function App() {
                 <span className="text-[10px] font-bold text-pink-dark/60 mr-1.5 uppercase tracking-wide">Quyền:</span>
                 <select
                   value={filterPrivacy}
+                  onMouseDown={(e) => {
+                    if (!user) {
+                      e.preventDefault();
+                      playPop();
+                      requireAuth();
+                    }
+                  }}
                   onChange={(e) => {
+                    if (!user) {
+                      requireAuth();
+                      return;
+                    }
                     playPop();
                     setFilterPrivacy(e.target.value as any);
                   }}
@@ -766,7 +905,11 @@ export default function App() {
           <div className="flex items-center justify-start overflow-x-auto py-1 scrollbar-none border-t border-pink-light/30 pt-3">
             <div className="flex gap-1.5 bg-pink-light/10 p-1 rounded-full border border-pink-light/45">
               <button
-                onClick={() => { playPop(); setActiveTab('all'); }}
+                onClick={() => {
+                  playPop();
+                  if (!user) { requireAuth(); return; }
+                  setActiveTab('all');
+                }}
                 className={`px-4 py-1.5 rounded-full text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
                   activeTab === 'all' ? 'bg-pink-dark text-white shadow-sm' : 'text-stone-500 hover:text-pink-dark'
                 }`}
@@ -774,15 +917,23 @@ export default function App() {
                 Tất cả ({characters.length})
               </button>
               <button
-                onClick={() => { playPop(); setActiveTab('trending'); }}
+                onClick={() => {
+                  playPop();
+                  if (!user) { requireAuth(); return; }
+                  setActiveTab('trending');
+                }}
                 className={`px-4 py-1.5 rounded-full text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
                   activeTab === 'trending' ? 'bg-pink-dark text-white shadow-sm' : 'text-stone-500 hover:text-pink-dark'
                 }`}
               >
-                Đang xu hướng ({characters.filter(c => (c.nominations || 0) >= 5 && (c.nominations || 0) < 20).length})
+                Xu hướng ({characters.filter(c => (c.nominations || 0) >= 5 && (c.nominations || 0) < 20).length})
               </button>
               <button
-                onClick={() => { playPop(); setActiveTab('recommended'); }}
+                onClick={() => {
+                  playPop();
+                  if (!user) { requireAuth(); return; }
+                  setActiveTab('recommended');
+                }}
                 className={`px-4 py-1.5 rounded-full text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
                   activeTab === 'recommended' ? 'bg-pink-dark text-white shadow-sm' : 'text-stone-500 hover:text-pink-dark'
                 }`}
@@ -790,7 +941,11 @@ export default function App() {
                 Mục đề cử ({characters.filter(c => (c.nominations || 0) >= 20).length})
               </button>
               <button
-                onClick={() => { playPop(); setActiveTab('new'); }}
+                onClick={() => {
+                  playPop();
+                  if (!user) { requireAuth(); return; }
+                  setActiveTab('new');
+                }}
                 className={`px-4 py-1.5 rounded-full text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
                   activeTab === 'new' ? 'bg-pink-dark text-white shadow-sm' : 'text-stone-500 hover:text-pink-dark'
                 }`}
@@ -801,10 +956,14 @@ export default function App() {
                   return !!char.isNew || (ageInDays >= 0 && ageInDays <= 30);
                 }).length})
               </button>
-              {(['BG', 'BL', 'Any-gender'] as CharacterCategory[]).map((cat) => (
+              {(['BG', 'BL', 'GL', 'Any-gender'] as CharacterCategory[]).map((cat) => (
                 <button
                   key={cat}
-                  onClick={() => { playPop(); setActiveTab(cat); }}
+                  onClick={() => {
+                    playPop();
+                    if (!user) { requireAuth(); return; }
+                    setActiveTab(cat);
+                  }}
                   className={`px-4 py-1.5 rounded-full text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
                     activeTab === cat ? 'bg-pink-dark text-white shadow-sm' : 'text-stone-500 hover:text-pink-dark'
                   }`}
@@ -819,7 +978,21 @@ export default function App() {
       </div>
 
       {/* Grid of Characters */}
-      <main className="w-full max-w-4xl mx-auto px-4 z-10 relative">
+      <main ref={characterGridRef} className="w-full max-w-4xl mx-auto px-4 z-10 relative">
+        {sharedCharKey && (
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-2 bg-white/95 border-2 border-pink-medium rounded-2xl px-4 py-2.5 shadow-xs">
+            <span className="text-xs font-bold text-pink-dark">
+              Đang hiển thị nhân vật từ liên kết được chia sẻ
+            </span>
+            <button
+              type="button"
+              onClick={clearSharedCharKey}
+              className="px-3 py-1 bg-pink-light hover:bg-pink-medium text-pink-dark hover:text-white rounded-full text-xs font-bold transition-colors cursor-pointer"
+            >
+              Xem tất cả nhân vật
+            </button>
+          </div>
+        )}
         <AnimatePresence mode="popLayout">
           {sortedCharacters.length === 0 ? (
             <motion.div
@@ -841,12 +1014,27 @@ export default function App() {
                 <CharacterCard
                   key={char.id}
                   character={char}
-                  isOwner={isOwner}
+                  isOwner={effectiveIsOwner}
+                  isAuthenticated={!!user}
+                  onRequireAuth={() => requireAuth()}
                   onDelete={handleDeleteRequest}
                   onEdit={handleEditRequest}
                   onNominate={handleNominate}
-                  onTagClick={(tag) => setSearchQuery(tag)}
+                  onTagClick={(tag) => {
+                    if (!user) {
+                      requireAuth();
+                      return;
+                    }
+                    setSearchQuery(tag);
+                  }}
                   onCopyLink={(charName) => showToast(`Đã sao chép liên kết nhân vật ${charName}!`)}
+                  onOpenComments={(selectedChar) => {
+                    if (!user) {
+                      requireAuth();
+                      return;
+                    }
+                    setActiveCommentChar(selectedChar);
+                  }}
                 />
               ))}
             </motion.div>
@@ -862,6 +1050,13 @@ export default function App() {
             href="https://www.facebook.com/share/1AGhvo4WtK/"
             target="_blank"
             rel="noopener noreferrer"
+            onClick={(e) => {
+              if (!user) {
+                e.preventDefault();
+                playPop();
+                requireAuth();
+              }
+            }}
             className="text-blue-600 hover:text-blue-700 underline font-bold transition-colors"
           >
             Phục Hi Đinh – Fluoxetine
@@ -872,13 +1067,30 @@ export default function App() {
 
       {/* Add / Edit Character Modal */}
       <AddCharacterModal
-        isOpen={showAddModal}
+        isOpen={!!user && showAddModal}
         onClose={() => {
           setShowAddModal(false);
           setEditingCharacter(null);
         }}
         onSubmit={handleFormSubmit}
         editingCharacter={editingCharacter}
+      />
+
+      {/* Comments Modal */}
+      <CommentsModal
+        character={user ? activeCommentChar : null}
+        onClose={() => setActiveCommentChar(null)}
+        viewerId={user?.uid || ''}
+        viewerName={user?.displayName || ''}
+        isOwner={effectiveIsOwner}
+        onCountChange={(characterId, nextCount) => {
+          setCharacters((prev) =>
+            prev.map((c) => (c.id === characterId ? { ...c, commentsCount: nextCount } : c))
+          );
+          setActiveCommentChar((prev) =>
+            prev && prev.id === characterId ? { ...prev, commentsCount: nextCount } : prev
+          );
+        }}
       />
 
       {/* Floating Add Button (+) */}

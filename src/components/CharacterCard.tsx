@@ -1,22 +1,25 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Copy, Check } from 'lucide-react';
+import { Share2, Copy, Check, MessageCircle } from 'lucide-react';
 import { Character } from '../types';
 import { playPop, playUnlock, playError } from '../utils/audio';
-import { buildCharacterShareUrl } from '../utils/characterLink';
+import { buildCharacterWebUrl } from '../utils/characterLink';
 
 interface CharacterCardProps {
   key?: string | number;
   character: Character;
   isOwner: boolean;
+  isAuthenticated: boolean;
+  onRequireAuth: () => void;
   onDelete: (id: string) => void;
   onEdit: (character: Character) => void;
   onNominate: (id: string) => void;
   onTagClick?: (tag: string) => void;
   onCopyLink?: (characterName: string) => void;
+  onOpenComments?: (character: Character) => void;
 }
 
-export default function CharacterCard({ character, isOwner, onDelete, onEdit, onNominate, onTagClick, onCopyLink }: CharacterCardProps) {
+export default function CharacterCard({ character, isOwner, isAuthenticated, onRequireAuth, onDelete, onEdit, onNominate, onTagClick, onCopyLink, onOpenComments }: CharacterCardProps) {
   const [isUnlocked, setIsUnlocked] = useState(false);
   const [passwordInput, setPasswordInput] = useState('');
   const [showPasswordForm, setShowPasswordForm] = useState(false);
@@ -27,15 +30,16 @@ export default function CharacterCard({ character, isOwner, onDelete, onEdit, on
   const [showToast, setShowToast] = useState(false);
   const [imgError, setImgError] = useState(false);
   const [copiedShareLink, setCopiedShareLink] = useState(false);
+  const [showShareBox, setShowShareBox] = useState(false);
 
-  const handleCopyShareLink = async () => {
-    playPop();
-    const shareUrl = buildCharacterShareUrl(character.customLink, character.id, character.name);
+  const shareWebUrl = buildCharacterWebUrl(character);
+
+  const copyShareUrlToClipboard = async () => {
     try {
-      await navigator.clipboard.writeText(shareUrl);
+      await navigator.clipboard.writeText(shareWebUrl);
     } catch {
       const textarea = document.createElement('textarea');
-      textarea.value = shareUrl;
+      textarea.value = shareWebUrl;
       textarea.style.position = 'fixed';
       textarea.style.opacity = '0';
       document.body.appendChild(textarea);
@@ -48,8 +52,32 @@ export default function CharacterCard({ character, isOwner, onDelete, onEdit, on
     onCopyLink?.(character.name);
   };
 
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setIsUnlocked(false);
+      setShowPasswordForm(false);
+      setShowShareBox(false);
+      setIsExpanded(false);
+      setIsDeleting(false);
+    }
+  }, [isAuthenticated]);
+
+  const handleShareButtonClick = async () => {
+    playPop();
+    if (!isAuthenticated) {
+      onRequireAuth();
+      return;
+    }
+    setShowShareBox((prev) => !prev);
+    await copyShareUrlToClipboard();
+  };
+
   const handleRecommend = () => {
     playPop();
+    if (!isAuthenticated) {
+      onRequireAuth();
+      return;
+    }
     onNominate(character.id);
   };
 
@@ -57,6 +85,10 @@ export default function CharacterCard({ character, isOwner, onDelete, onEdit, on
 
   const handleUnlockSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isAuthenticated) {
+      onRequireAuth();
+      return;
+    }
     if (passwordInput === character.password) {
       setIsUnlocked(true);
       setShowPasswordForm(false);
@@ -70,6 +102,10 @@ export default function CharacterCard({ character, isOwner, onDelete, onEdit, on
 
   const handleLockClick = () => {
     playPop();
+    if (!isAuthenticated) {
+      onRequireAuth();
+      return;
+    }
     if (isUnlocked) {
       setIsUnlocked(false);
       setPasswordInput('');
@@ -80,10 +116,18 @@ export default function CharacterCard({ character, isOwner, onDelete, onEdit, on
 
   const startDelete = () => {
     playPop();
+    if (!isAuthenticated) {
+      onRequireAuth();
+      return;
+    }
     setIsDeleting(true);
   };
 
   const confirmDelete = () => {
+    if (!isAuthenticated) {
+      onRequireAuth();
+      return;
+    }
     onDelete(character.id);
     setIsDeleting(false);
   };
@@ -109,18 +153,18 @@ export default function CharacterCard({ character, isOwner, onDelete, onEdit, on
         {isPrivate ? 'Riêng tư' : 'Công khai'}
       </div>
 
-      {/* Nút sao chép liên kết nhân vật và nút khóa ở góc trên bên phải */}
+      {/* Nút share nhân vật và nút khóa ở góc trên bên phải */}
       <div className="absolute top-5 right-5 flex items-center gap-1.5 z-20">
         <motion.button
           whileHover={{ scale: 1.05 }}
           whileTap={{ scale: 0.95 }}
           type="button"
-          onClick={handleCopyShareLink}
+          onClick={handleShareButtonClick}
           className="p-1.5 rounded-full bg-white/95 hover:bg-pink-light text-pink-dark border border-pink-light hover:border-pink-medium flex items-center justify-center transition-all cursor-pointer shadow-sm"
-          title="Sao chép liên kết nhân vật"
-          aria-label="Sao chép liên kết nhân vật"
+          title="Chia sẻ nhân vật"
+          aria-label="Chia sẻ nhân vật"
         >
-          {copiedShareLink ? <Check size={14} className="text-emerald-600" /> : <Copy size={14} />}
+          <Share2 size={14} />
         </motion.button>
 
         {isPrivate && (
@@ -139,6 +183,53 @@ export default function CharacterCard({ character, isOwner, onDelete, onEdit, on
           </motion.button>
         )}
       </div>
+
+      {/* Khung sao chép liên kết nhân vật */}
+      <AnimatePresence>
+        {showShareBox && (
+          <motion.div
+            initial={{ opacity: 0, y: -6, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -6, scale: 0.97 }}
+            className="absolute top-14 right-4 left-4 bg-white/98 backdrop-blur-sm border-2 border-pink-medium rounded-2xl p-2.5 shadow-xl z-30"
+          >
+            <div className="flex items-center justify-between mb-1.5">
+              <span className="text-[10px] font-bold text-pink-dark">Liên kết nhân vật trên web</span>
+              <button
+                type="button"
+                onClick={() => {
+                  playPop();
+                  setShowShareBox(false);
+                }}
+                className="text-[10px] font-bold text-stone-400 hover:text-pink-dark cursor-pointer"
+              >
+                Đóng
+              </button>
+            </div>
+            <div className="flex items-center gap-1.5 bg-pink-light/20 border border-pink-light rounded-xl px-2.5 py-1.5">
+              <input
+                type="text"
+                readOnly
+                value={shareWebUrl}
+                onFocus={(e) => e.target.select()}
+                className="flex-1 bg-transparent text-[11px] font-medium text-stone-600 outline-none min-w-0"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  playPop();
+                  copyShareUrlToClipboard();
+                }}
+                className="p-1.5 bg-white hover:bg-pink-light text-pink-dark border border-pink-light rounded-lg cursor-pointer transition-colors shrink-0"
+                title="Sao chép liên kết"
+                aria-label="Sao chép liên kết"
+              >
+                {copiedShareLink ? <Check size={13} className="text-emerald-600" /> : <Copy size={13} />}
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <div className="flex flex-col gap-3">
         {/* Character Portrait Box */}
@@ -217,6 +308,10 @@ export default function CharacterCard({ character, isOwner, onDelete, onEdit, on
                     type="button"
                     onClick={() => {
                       playPop();
+                      if (!isAuthenticated) {
+                        onRequireAuth();
+                        return;
+                      }
                       if (onTagClick) onTagClick(tag);
                     }}
                     className="bg-red-50 text-red-500 hover:bg-red-100 px-2 py-0.5 rounded-md text-[11px] font-bold border border-red-200 shadow-2xs cursor-pointer transition-colors"
@@ -288,6 +383,10 @@ export default function CharacterCard({ character, isOwner, onDelete, onEdit, on
                         type="button"
                         onClick={() => {
                           playPop();
+                          if (!isAuthenticated) {
+                            onRequireAuth();
+                            return;
+                          }
                           setIsExpanded(true);
                         }}
                         className="text-pink-dark font-bold hover:underline block mt-1 cursor-pointer text-left"
@@ -303,7 +402,9 @@ export default function CharacterCard({ character, isOwner, onDelete, onEdit, on
 
           {/* Link / Password Form Section */}
           <div className="mt-auto pt-2 flex flex-col gap-1">
-            {character.linkUrl && <span className="font-bold text-pink-dark">Liên kết:</span>}
+            {(character.linkUrl || (Array.isArray(character.extraLinks) && character.extraLinks.length > 0)) && (
+              <span className="font-bold text-pink-dark">Liên kết:</span>
+            )}
             <AnimatePresence mode="wait">
               {showPasswordForm ? (
                 <motion.form
@@ -347,7 +448,7 @@ export default function CharacterCard({ character, isOwner, onDelete, onEdit, on
                   {shakeError && <span className="text-[10px] text-pink-deep font-bold text-center">Sai mật khẩu rồi bạn ơi!</span>}
                 </motion.form>
               ) : (
-                (character.linkUrl || character.creatorUrl) ? (
+                (character.linkUrl || character.creatorUrl || (Array.isArray(character.extraLinks) && character.extraLinks.length > 0)) ? (
                   <motion.div
                     key="link-button"
                     initial={{ opacity: 0 }}
@@ -359,6 +460,10 @@ export default function CharacterCard({ character, isOwner, onDelete, onEdit, on
                         type="button"
                         onClick={() => {
                           playPop();
+                          if (!isAuthenticated) {
+                            onRequireAuth();
+                            return;
+                          }
                           setShowPasswordForm(true);
                         }}
                         className="w-full inline-flex items-center justify-center gap-1.5 bg-pink-medium hover:bg-pink-dark text-white text-xs font-bold py-2 px-3 rounded-xl cursor-pointer transition-all shadow-xs hover:shadow-sm"
@@ -372,19 +477,51 @@ export default function CharacterCard({ character, isOwner, onDelete, onEdit, on
                             href={character.linkUrl.startsWith('http') ? character.linkUrl : `https://${character.linkUrl}`}
                             target="_blank"
                             rel="noopener noreferrer"
-                            onClick={() => playPop()}
+                            onClick={(e) => {
+                              playPop();
+                              if (!isAuthenticated) {
+                                e.preventDefault();
+                                onRequireAuth();
+                              }
+                            }}
                             className="w-full inline-flex items-center justify-center gap-1.5 bg-pink-light border-2 border-pink-medium text-pink-dark hover:bg-pink-medium hover:text-white text-xs font-bold py-2.5 px-3 rounded-xl cursor-pointer transition-all shadow-xs hover:shadow-sm"
                           >
                             <span>GGAI studio</span>
                           </a>
                         )}
+                        {Array.isArray(character.extraLinks) && character.extraLinks.map((extra, idx) => (
+                          extra?.url ? (
+                            <a
+                              key={`${extra.url}-${idx}`}
+                              href={extra.url.startsWith('http') ? extra.url : `https://${extra.url}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={(e) => {
+                                playPop();
+                                if (!isAuthenticated) {
+                                  e.preventDefault();
+                                  onRequireAuth();
+                                }
+                              }}
+                              className="w-full inline-flex items-center justify-center gap-1.5 bg-pink-light border-2 border-pink-medium text-pink-dark hover:bg-pink-medium hover:text-white text-xs font-bold py-2.5 px-3 rounded-xl cursor-pointer transition-all shadow-xs hover:shadow-sm"
+                            >
+                              <span>{extra.label?.trim() || `Liên kết ${idx + 1}`}</span>
+                            </a>
+                          ) : null
+                        ))}
                         {(character.creatorUrl || "https://www.facebook.com/lynz.kawaii") && (
                           <a
                             href={(character.creatorUrl || "https://www.facebook.com/lynz.kawaii").startsWith('http') ? (character.creatorUrl || "https://www.facebook.com/lynz.kawaii") : `https://${character.creatorUrl || "https://www.facebook.com/lynz.kawaii"}`}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="w-full inline-flex items-center justify-center gap-1.5 bg-pink-light border-2 border-pink-medium text-pink-dark hover:bg-pink-medium hover:text-white text-xs font-bold py-2.5 px-3 rounded-xl cursor-pointer transition-all shadow-xs hover:shadow-sm"
-                            onClick={() => playPop()}
+                            onClick={(e) => {
+                              playPop();
+                              if (!isAuthenticated) {
+                                e.preventDefault();
+                                onRequireAuth();
+                              }
+                            }}
                           >
                             <span>Facebook creator</span>
                           </a>
@@ -396,16 +533,35 @@ export default function CharacterCard({ character, isOwner, onDelete, onEdit, on
               )}
             </AnimatePresence>
 
-            {/* Recommendation Button for visitors */}
-            {!isOwner && (
+            {/* Heart/Recommendation & Comment Buttons */}
+            <div className="mt-2 flex items-center justify-center gap-6 relative">
+              {!isOwner && (
+                <button
+                  type="button"
+                  onClick={handleRecommend}
+                  className="flex flex-col items-center justify-center gap-0.5 text-[10px] text-pink-accent font-bold hover:text-pink-deep transition-colors cursor-pointer"
+                >
+                  <svg className="w-5 h-5 fill-pink-accent" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+                  <span>Đề cử: {character.nominations || 0}</span>
+                </button>
+              )}
               <button
                 type="button"
-                onClick={handleRecommend}
-                className="mt-2 w-full py-1.5 px-3 rounded-xl border border-pink-light bg-pink-light/20 hover:bg-pink-light/40 text-xs text-pink-accent font-bold hover:text-pink-deep transition-colors cursor-pointer relative"
+                onClick={() => {
+                  playPop();
+                  if (!isAuthenticated) {
+                    onRequireAuth();
+                    return;
+                  }
+                  onOpenComments?.(character);
+                }}
+                className="flex flex-col items-center justify-center gap-0.5 text-[10px] text-pink-accent font-bold hover:text-pink-deep transition-colors cursor-pointer"
+                title="Xem và viết bình luận"
               >
-                <span>Đề cử: {character.nominations || 0}</span>
+                <MessageCircle size={19} />
+                <span>Bình luận: {Math.max(0, character.commentsCount || 0)}</span>
               </button>
-            )}
+            </div>
             
             {/* Toast */}
             <AnimatePresence>

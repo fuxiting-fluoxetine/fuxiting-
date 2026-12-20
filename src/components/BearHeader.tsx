@@ -10,9 +10,10 @@ interface BearHeaderProps {
   characters: Character[];
   onSelectCharacter?: (name: string) => void;
   user?: any;
+  onRequireAuth?: () => void;
 }
 
-export default function BearHeader({ characters, onSelectCharacter, user }: BearHeaderProps) {
+export default function BearHeader({ characters, onSelectCharacter, user, onRequireAuth }: BearHeaderProps) {
   const [isGiggling, setIsGiggling] = useState(false);
   const [rawClickCount, setRawClickCount] = useState(0);
   const [randomChars, setRandomChars] = useState<Character[]>([]);
@@ -43,6 +44,11 @@ export default function BearHeader({ characters, onSelectCharacter, user }: Bear
   }, [user]);
 
   const handleBearClick = () => {
+    if (!user) {
+      playPop();
+      onRequireAuth?.();
+      return;
+    }
     // Check if user already exploded it today
     const storageKey = user ? `last_exploded_date_${user.uid}` : 'last_exploded_date';
     const lastExplodedDate = safeGetItem(storageKey);
@@ -132,6 +138,10 @@ export default function BearHeader({ characters, onSelectCharacter, user }: Bear
 
   const handleCharClick = (char: Character) => {
     playPop();
+    if (!user) {
+      onRequireAuth?.();
+      return;
+    }
     onSelectCharacter?.(char.name);
     setToastMessage(`Đã tìm kiếm chú gấu: ${char.name}`);
     setTimeout(() => setToastMessage(null), 2500);

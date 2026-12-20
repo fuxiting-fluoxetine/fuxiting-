@@ -77,7 +77,12 @@ function loadYouTubeIframeAPI(): Promise<void> {
   return ytApiLoadingPromise;
 }
 
-export default function YouTubeMusicBox() {
+interface YouTubeMusicBoxProps {
+  isAuthenticated: boolean;
+  onRequireAuth: () => void;
+}
+
+export default function YouTubeMusicBox({ isAuthenticated, onRequireAuth }: YouTubeMusicBoxProps) {
   const [savedUrl, setSavedUrl] = useState<string>(() => {
     try {
       return localStorage.getItem(STORAGE_KEY) || '';
@@ -177,8 +182,26 @@ export default function YouTubeMusicBox() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setIsOpen(false);
+      setIsPlaying(false);
+      if (playerRef.current && typeof playerRef.current.pauseVideo === 'function') {
+        try {
+          playerRef.current.pauseVideo();
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }, [isAuthenticated]);
+
   const handleTogglePlay = async () => {
     playPop();
+    if (!isAuthenticated) {
+      onRequireAuth();
+      return;
+    }
     if (!activeVideoId) {
       setErrorMsg(null);
       setInputUrl(savedUrl);
@@ -206,6 +229,10 @@ export default function YouTubeMusicBox() {
 
   const handleSubmitUrl = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isAuthenticated) {
+      onRequireAuth();
+      return;
+    }
     setErrorMsg(null);
     const videoId = extractYouTubeVideoId(inputUrl);
     if (!videoId) {
@@ -229,6 +256,10 @@ export default function YouTubeMusicBox() {
 
   const handleClearUrl = () => {
     playPop();
+    if (!isAuthenticated) {
+      onRequireAuth();
+      return;
+    }
     destroyPlayer();
     setSavedUrl('');
     setInputUrl('');
@@ -277,6 +308,10 @@ export default function YouTubeMusicBox() {
         type="button"
         onClick={() => {
           playPop();
+          if (!isAuthenticated) {
+            onRequireAuth();
+            return;
+          }
           setErrorMsg(null);
           setInputUrl(savedUrl);
           setIsOpen((prev) => !prev);

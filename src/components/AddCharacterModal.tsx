@@ -1,10 +1,14 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Copy, Check } from 'lucide-react';
-import { Character, CharacterCategory } from '../types';
+import { Copy, Check, Plus, Trash2 } from 'lucide-react';
+import { Character, CharacterCategory, CharacterExtraLink } from '../types';
 import { playPop, playSuccess } from '../utils/audio';
 import { getGoogleDriveDirectLink } from '../utils/drive';
 import { slugifyCharacterName, buildCharacterShareUrl } from '../utils/characterLink';
+
+const MIN_ANY_GENDER_LINKS = 4;
+const createEmptyExtraLinks = (): CharacterExtraLink[] =>
+  Array.from({ length: MIN_ANY_GENDER_LINKS }, () => ({ label: '', url: '' }));
 
 interface AddCharacterModalProps {
   isOpen: boolean;
@@ -34,6 +38,7 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
   const [isRecommended, setIsRecommended] = useState(false);
   const [isNew, setIsNew] = useState(false);
   const [categories, setCategories] = useState<CharacterCategory[]>([]);
+  const [extraLinks, setExtraLinks] = useState<CharacterExtraLink[]>(createEmptyExtraLinks);
   
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -68,6 +73,16 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
       setIsRecommended(editingCharacter.isRecommended || false);
       setIsNew(editingCharacter.isNew || false);
       setCategories(editingCharacter.categories || []);
+      const existingExtra = Array.isArray(editingCharacter.extraLinks)
+        ? editingCharacter.extraLinks.map((item) => ({
+            label: item.label || '',
+            url: item.url || '',
+          }))
+        : [];
+      while (existingExtra.length < MIN_ANY_GENDER_LINKS) {
+        existingExtra.push({ label: '', url: '' });
+      }
+      setExtraLinks(existingExtra);
     } else {
       // Reset form
       setName('');
@@ -86,6 +101,7 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
       setIsRecommended(false);
       setIsNew(true); // Default to new for newly added
       setCategories([]);
+      setExtraLinks(createEmptyExtraLinks());
     }
   }, [editingCharacter, isOpen]);
 
@@ -162,6 +178,13 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
     }
   };
 
+  const hasAnyGender =
+    categories.includes('Any-gender') ||
+    tagInput
+      .split(/\s+/)
+      .filter(Boolean)
+      .some((t) => t.toLowerCase().replace(/^#/, '').replace(/[^a-z0-9]/g, '') === 'anygender');
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
@@ -170,6 +193,15 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
       .split(/\s+/)
       .filter(Boolean)
       .map(t => t.startsWith('#') ? t : `#${t}`);
+
+    const cleanedExtraLinks = hasAnyGender
+      ? extraLinks
+          .map((item, idx) => ({
+            label: item.label?.trim() || `Liên kết ${idx + 1}`,
+            url: item.url.trim(),
+          }))
+          .filter((item) => item.url.length > 0)
+      : [];
 
     onSubmit({
       name,
@@ -181,6 +213,7 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
       imageUrl: imageUrl.trim() || undefined,
       linkUrl: linkUrl.trim() || undefined,
       creatorUrl: creatorUrl.trim() || undefined,
+      extraLinks: cleanedExtraLinks.length > 0 ? cleanedExtraLinks : editingCharacter ? [] : undefined,
       customLink: customLink.trim() || undefined,
       privacy,
       password: privacy === 'private' ? password : '',
@@ -524,13 +557,13 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
               </div>
             </div>
 
-            {/* Category Select (BG / BL / Any-gender) */}
+            {/* Category Select (BG / BL / GL / Any-gender) */}
             <div>
               <label className="block text-xs font-bold text-stone-500 mb-1.5 uppercase tracking-wide">
                 Phân loại (Thể loại)
               </label>
-              <div className="grid grid-cols-3 gap-2">
-                {(['BG', 'BL', 'Any-gender'] as CharacterCategory[]).map((cat) => {
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {(['BG', 'BL', 'GL', 'Any-gender'] as CharacterCategory[]).map((cat) => {
                   const selected = categories.includes(cat);
                   return (
                     <button
@@ -554,6 +587,84 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
                 })}
               </div>
             </div>
+
+            {/* Minimum 4 Extra Link Fields for Any-gender */}
+            <AnimatePresence>
+              {hasAnyGender && (
+                <motion.div
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: 'auto' }}
+                  exit={{ opacity: 0, height: 0 }}
+                  className="overflow-hidden"
+                >
+                  <div className="bg-pink-light/10 border-2 border-pink-medium/40 rounded-2xl p-3.5 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-pink-dark uppercase tracking-wide">
+                        Khung dẫn link Any-gender (tối thiểu 4 khung)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playPop();
+                          setExtraLinks((prev) => [...prev, { label: '', url: '' }]);
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 bg-white hover:bg-pink-light text-pink-dark border border-pink-medium/50 rounded-lg text-[11px] font-bold cursor-pointer transition-colors"
+                      >
+                        <Plus size={12} />
+                        <span>Thêm khung</span>
+                      </button>
+                    </div>
+
+                    <div className="space-y-2">
+                      {extraLinks.map((item, idx) => (
+                        <div key={idx} className="flex flex-col sm:flex-row gap-1.5 items-stretch sm:items-center">
+                          <input
+                            type="text"
+                            maxLength={40}
+                            placeholder={`Tên link ${idx + 1} (tùy chọn)`}
+                            value={item.label || ''}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setExtraLinks((prev) =>
+                                prev.map((entry, i) => (i === idx ? { ...entry, label: val } : entry))
+                              );
+                            }}
+                            className="sm:w-36 px-3 py-2 border-2 border-pink-light rounded-xl outline-none focus:border-pink-medium text-xs font-medium text-stone-700 bg-white"
+                          />
+                          <div className="flex-1 flex gap-1.5 items-center">
+                            <input
+                              type="text"
+                              placeholder={`Đường dẫn link ${idx + 1}...`}
+                              value={item.url}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setExtraLinks((prev) =>
+                                  prev.map((entry, i) => (i === idx ? { ...entry, url: val } : entry))
+                                );
+                              }}
+                              className="flex-1 px-3 py-2 border-2 border-pink-light rounded-xl outline-none focus:border-pink-medium text-xs font-medium text-stone-700 bg-white min-w-0"
+                            />
+                            {extraLinks.length > MIN_ANY_GENDER_LINKS && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  playPop();
+                                  setExtraLinks((prev) => prev.filter((_, i) => i !== idx));
+                                }}
+                                className="p-2 bg-white hover:bg-red-50 text-stone-400 hover:text-red-500 border border-pink-light rounded-xl cursor-pointer transition-colors shrink-0"
+                                title="Xóa khung link này"
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
 
             {/* Privacy Select */}
             <div>

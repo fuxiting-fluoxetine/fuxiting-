@@ -1,16 +1,74 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidComment(data, characterId) {
+      return data.keys().hasAll(['characterId', 'authorId', 'authorName', 'content', 'likes', 'likedBy', 'createdAt'])
+        && data.keys().hasOnly(['characterId', 'authorId', 'authorName', 'isOwnerAuthor', 'content', 'likes', 'likedBy', 'createdAt', 'updatedAt'])
+        && data.characterId is string
+        && data.characterId == characterId
+        && isValidId(data.authorId)
+        && data.authorName is string
+        && data.authorName.size() >= 1
+        && data.authorName.size() <= 80
+        && (!('isOwnerAuthor' in data) || data.isOwnerAuthor is bool)
+        && data.content is string
+        && data.content.size() >= 1
+        && data.content.size() <= 1000
+        && data.likes is int
+        && data.likes >= 0
+        && data.likedBy is list
+        && data.likedBy.size() <= 500
+        && data.createdAt is string
+        && data.createdAt.size() <= 64
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }
+
     match /users/{userId} {
       allow read, write: if request.auth != null && request.auth.uid == userId;
     }
+
     match /characters/{characterId} {
       allow read: if true;
-      allow write: if true; // In a real app we might restrict this to owner, but we'll allow all for now or check admin
+      allow write: if true;
+
+      match /comments/{commentId} {
+        allow list: if true;
+        allow get: if isValidId(characterId) && isValidId(commentId);
+        allow create: if isValidId(characterId)
+          && isValidId(commentId)
+          && isValidComment(incoming(), characterId)
+          && incoming().likes == 0
+          && incoming().likedBy.size() == 0;
+        allow update: if isValidId(characterId)
+          && isValidId(commentId)
+          && isValidComment(incoming(), characterId)
+          && incoming().characterId == existing().characterId
+          && incoming().authorId == existing().authorId
+          && incoming().createdAt == existing().createdAt
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['content', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['likes', 'likedBy'])
+          );
+        allow delete: if isValidId(characterId) && isValidId(commentId);
+      }
     }
+
     match /nominations/{nominationId} {
       allow read: if true;
       allow write: if true;
