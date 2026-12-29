@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { X, Camera, Sparkles, Eye, EyeOff, Settings } from 'lucide-react';
+import { X, Camera, Sparkles, Eye, EyeOff, Settings, MessageSquareQuote } from 'lucide-react';
 
-import { AppNotification, Character, CharacterCategory } from './types';
+import { AppNotification, Character, CharacterCategory, OwnerPost } from './types';
 import {
   fetchCharacters,
   saveCharacter,
@@ -13,6 +13,12 @@ import {
   createOwnerNotification,
   fetchPublicProfile,
   savePublicProfile,
+  subscribeOwnerPosts,
+  createOwnerPost,
+  updateOwnerPost,
+  deleteOwnerPost,
+  toggleOwnerPostLike,
+  incrementOwnerPostViews,
 } from './utils/api';
 import BearHeader from './components/BearHeader';
 import CharacterCard from './components/CharacterCard';
@@ -22,11 +28,13 @@ import CommentsModal from './components/CommentsModal';
 import YouTubeMusicBox from './components/YouTubeMusicBox';
 import NotificationBell from './components/NotificationBell';
 import AccountSettingsModal from './components/AccountSettingsModal';
+import NobodyAskedSection from './components/NobodyAskedSection';
 import { 
   playPop, playSuccess, playUnlock, playError 
 } from './utils/audio';
 import { safeGetItem, safeSetItem, safeRemoveItem } from './utils/storage';
 import { matchesSharedCharacterKey } from './utils/characterLink';
+import { isCharacterNew, isCharacterTrending } from './utils/characterStatus';
 import { getAutoAvatarUrl, compressImageFileToAvatarDataUrl } from './utils/avatar';
 import {
   useFirebase,
@@ -154,6 +162,27 @@ export default function App() {
   const [filterPrivacy, setFilterPrivacy] = useState<'all' | 'public' | 'private'>('all');
   const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'alphabetical'>('newest');
   const [activeTab, setActiveTab] = useState<'all' | 'trending' | 'recommended' | 'new' | CharacterCategory>('all');
+  const [activeSection, setActiveSection] = useState<'characters' | 'nobody_asked'>('characters');
+  const [ownerPosts, setOwnerPosts] = useState<OwnerPost[]>([]);
+  const [ownerPostsLoading, setOwnerPostsLoading] = useState(true);
+  const [focusedPostId, setFocusedPostId] = useState<string | null>(null);
+  const [openCommentsForPostId, setOpenCommentsForPostId] = useState<string | null>(null);
+  const lastPostVisitAtRef = React.useRef<number>(0);
+
+  const getPostSnippet = (post: OwnerPost) => {
+    const trimmed = (post.content || '').trim();
+    if (!trimmed) return 'Bài viết có ảnh';
+    const words = trimmed.split(/\s+/).filter(Boolean);
+    return words.length > 7 ? `${words.slice(0, 7).join(' ')}...` : trimmed;
+  };
+
+  useEffect(() => {
+    const unsubscribe = subscribeOwnerPosts((posts) => {
+      setOwnerPosts(posts);
+      setOwnerPostsLoading(false);
+    });
+    return () => unsubscribe();
+  }, []);
 
   // --- Owner (Admin) Session State ---
   const [isOwner, setIsOwner] = useState(() => {
@@ -798,16 +827,12 @@ export default function App() {
     let matchesTab = true;
     const nominations = char.nominations || 0;
     if (activeTab === 'trending') {
-      matchesTab = nominations >= 5 && nominations < 20;
+      matchesTab = isCharacterTrending(char);
     } else if (activeTab === 'recommended') {
       matchesTab = nominations >= 20;
     } else if (activeTab === 'new') {
-      // Show newest items. We show items created in the last 7 days
-      // or explicitly marked as new.
-      const createdAtMs = char.createdAt ? new Date(char.createdAt).getTime() : Date.now();
-      const ageInMs = Date.now() - createdAtMs;
-      const ageInDays = ageInMs / (1000 * 60 * 60 * 24);
-      matchesTab = !!char.isNew || (ageInDays >= -1 && ageInDays <= 7);
+      // Auto-remove after 3 full weeks (21 days)
+      matchesTab = isCharacterNew(char);
     } else if (activeTab === 'BG' || activeTab === 'BL' || activeTab === 'GL' || activeTab === 'Any-gender') {
       matchesTab = hasCategory(char, activeTab);
     }
@@ -874,6 +899,23 @@ export default function App() {
                 requireAuth();
                 return;
               }
+              if (
+                notif.type === 'post_visit' ||
+                notif.type === 'post_like' ||
+                notif.type === 'post_comment'
+              ) {
+                resetSharedCharRouting();
+                setActiveSection('nobody_asked');
+                const targetPostId =
+                  notif.characterId && notif.characterId !== 'nobody_asked_feed'
+                    ? notif.characterId
+                    : ownerPosts[0]?.id || null;
+                setFocusedPostId(targetPostId);
+                setOpenCommentsForPostId(notif.type === 'post_comment' ? targetPostId : null);
+                scheduleScrollToElement(() => toolbarRef.current || characterGridRef.current, 'start');
+                return;
+              }
+              setActiveSection('characters');
               const targetChar = characters.find((c) => c.id === notif.characterId);
               resetSharedCharRouting();
               setActiveTab('all');
@@ -1612,6 +1654,7 @@ export default function App() {
             return;
           }
           resetSharedCharRouting();
+          setActiveSection('characters');
           setActiveTab('all');
           setFilterPrivacy('all');
           setSearchQuery(selectedChar.name);
@@ -1632,12 +1675,14 @@ export default function App() {
         onRequireAuth={() => requireAuth()}
       />
 
-      {/* Content Toolbar (Search bar + Filters + Add button) */}
+      {activeSection === 'characters' ? (
+        <>
+      {/* Content Toolbar (Search bar + Filters + Public 'Không ai hỏi, nhưng...' button) */}
       <div ref={toolbarRef} className="w-full max-w-4xl mx-auto px-4 mb-8 z-10 relative scroll-mt-4">
         <div className="bg-white/95 backdrop-blur-xs p-5 rounded-[28px] border-2 border-pink-light shadow-md flex flex-col gap-4">
           
-          {/* Top Row: Search and Privacy/Sort controls */}
-          <div className="flex flex-col lg:flex-row gap-4 justify-between items-center">
+          {/* Top Row: Search, Privacy Dropdown, and Public 'Không ai hỏi, nhưng...' button */}
+          <div className="flex flex-col lg:flex-row gap-3 justify-between items-center">
             {/* Search bar */}
             <div className="relative w-full lg:max-w-md">
               <input
@@ -1664,8 +1709,58 @@ export default function App() {
               )}
             </div>
 
-            {/* Secondary Controls: Privacy Dropdown */}
-            <div className="flex flex-wrap gap-2 items-center w-full lg:w-auto justify-end">
+            {/* Secondary Controls: Public 'Không ai hỏi, nhưng...' + Privacy Dropdown */}
+            <div className="flex flex-wrap gap-2 items-center w-full lg:w-auto justify-between sm:justify-end">
+              {/* Public 'Không ai hỏi, nhưng...' button (accessible to unauthenticated guests) */}
+              <button
+                type="button"
+                onClick={() => {
+                  playPop();
+                  setActiveSection('nobody_asked');
+                  scheduleScrollToElement(() => toolbarRef.current || characterGridRef.current, 'start');
+
+                  if (!effectiveIsOwner) {
+                    const now = Date.now();
+                    if (now - lastPostVisitAtRef.current >= 30_000) {
+                      lastPostVisitAtRef.current = now;
+                      const actorId = isAuthenticated && activeViewerId ? activeViewerId : 'guest_visitor';
+                      const actorName = isAuthenticated && activeViewerName ? activeViewerName : 'Khách ghé thăm';
+                      const targetPost = ownerPosts[0];
+                      createOwnerNotification({
+                        type: 'post_visit',
+                        actorId,
+                        actorName,
+                        actorAvatar: isAuthenticated ? activeViewerAvatar : undefined,
+                        characterId: targetPost ? targetPost.id : 'nobody_asked_feed',
+                        characterName: 'Không ai hỏi, nhưng...',
+                      }).catch((err) => console.error('Failed to notify post visit:', err));
+                    }
+
+                    ownerPosts.forEach((post) => {
+                      const sessionKey = `pinkbear_viewed_post_${post.id}`;
+                      try {
+                        if (!sessionStorage.getItem(sessionKey)) {
+                          sessionStorage.setItem(sessionKey, '1');
+                          incrementOwnerPostViews(post.id);
+                        }
+                      } catch {
+                        // ignore sessionStorage restrictions
+                      }
+                    });
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 bg-gradient-to-r from-pink-light/75 to-rose-100/80 hover:from-pink-light hover:to-rose-200/80 border-2 border-pink-medium/50 text-pink-dark px-3.5 py-1.5 rounded-full text-xs font-bold shadow-xs cursor-pointer transition-all whitespace-nowrap active:scale-95"
+                title="Mở mục Không ai hỏi, nhưng... (khách không đăng nhập vẫn xem được)"
+              >
+                <MessageSquareQuote size={14} className="shrink-0" />
+                <span>Không ai hỏi, nhưng...</span>
+                {ownerPosts.length > 0 && (
+                  <span className="bg-pink-dark text-white text-[10px] font-bold px-1.5 py-0.2 rounded-full leading-tight">
+                    {ownerPosts.length}
+                  </span>
+                )}
+              </button>
+
               {/* Privacy Dropdown */}
               <div className="relative flex items-center bg-white border border-pink-light rounded-full px-3 py-1.5">
                 <span className="text-[10px] font-bold text-pink-dark/60 mr-1.5 uppercase tracking-wide">Quyền:</span>
@@ -1721,7 +1816,7 @@ export default function App() {
                   activeTab === 'trending' ? 'bg-pink-dark text-white shadow-sm' : 'text-stone-500 hover:text-pink-dark'
                 }`}
               >
-                Xu hướng ({characters.filter(c => (c.nominations || 0) >= 5 && (c.nominations || 0) < 20).length})
+                Đang xu hướng ({characters.filter((c) => isCharacterTrending(c)).length})
               </button>
               <button
                 onClick={() => {
@@ -1745,11 +1840,7 @@ export default function App() {
                   activeTab === 'new' ? 'bg-pink-dark text-white shadow-sm' : 'text-stone-500 hover:text-pink-dark'
                 }`}
               >
-                Mới đăng tải ({characters.filter(char => {
-                  const ageInMs = Date.now() - new Date(char.createdAt).getTime();
-                  const ageInDays = ageInMs / (1000 * 60 * 60 * 24);
-                  return !!char.isNew || (ageInDays >= 0 && ageInDays <= 30);
-                }).length})
+                Mới đăng tải ({characters.filter((char) => isCharacterNew(char)).length})
               </button>
               {(['BG', 'BL', 'GL', 'Any-gender'] as CharacterCategory[]).map((cat) => (
                 <button
@@ -1796,7 +1887,7 @@ export default function App() {
               exit={{ opacity: 0, scale: 0.95 }}
               className="bg-white/80 backdrop-blur-xs rounded-[32px] border-3 border-dashed border-pink-medium p-12 text-center"
             >
-              <h3 className="font-display text-lg font-bold text-pink-dark">Chưa có chú gấu hồng nào phù hợp!</h3>
+              <h3 className="font-display text-lg font-bold text-pink-dark">Chưa có nhân vật nào phù hợp!</h3>
               <p className="text-xs text-stone-400 mt-1 max-w-xs mx-auto">
                 {effectiveIsOwner
                   ? 'Hãy thử đổi từ khóa tìm kiếm hoặc nhấn vào nút dấu cộng phía dưới để đăng tải thêm nhé!'
@@ -1855,6 +1946,80 @@ export default function App() {
           )}
         </AnimatePresence>
       </main>
+        </>
+      ) : (
+        <NobodyAskedSection
+          posts={ownerPosts}
+          isLoading={ownerPostsLoading}
+          isOwner={effectiveIsOwner}
+          isAuthenticated={isAuthenticated}
+          viewerId={activeViewerId}
+          viewerName={activeViewerName}
+          viewerAvatar={activeViewerAvatar}
+          ownerAvatar={ownerProfile.avatarUrl}
+          ownerName={OWNER_CREATOR_NAME}
+          focusedPostId={focusedPostId}
+          openCommentsForPostId={openCommentsForPostId}
+          onClearFocus={() => {
+            setFocusedPostId(null);
+            setOpenCommentsForPostId(null);
+          }}
+          onRequireAuth={() => requireAuth()}
+          onBack={() => setActiveSection('characters')}
+          onCreatePost={async ({ content, imageUrl }) => {
+            await createOwnerPost({
+              authorId: OWNER_UID,
+              authorName: OWNER_CREATOR_NAME,
+              authorAvatar: ownerProfile.avatarUrl,
+              content,
+              imageUrl,
+            });
+            showToast('Đã đăng bài vào mục Không ai hỏi, nhưng...!');
+          }}
+          onUpdatePost={async (postId, { content, imageUrl }) => {
+            await updateOwnerPost(postId, {
+              content,
+              imageUrl,
+              authorName: OWNER_CREATOR_NAME,
+              authorAvatar: ownerProfile.avatarUrl,
+            });
+            showToast('Đã cập nhật bài viết!');
+          }}
+          onDeletePost={async (postId) => {
+            await deleteOwnerPost(postId);
+            showToast('Đã xóa bài viết!');
+          }}
+          onToggleLike={async (post) => {
+            const result = await toggleOwnerPostLike({
+              post,
+              userId: activeViewerId,
+            });
+            if (result.liked && !effectiveIsOwner) {
+              createOwnerNotification({
+                type: 'post_like',
+                actorId: activeViewerId,
+                actorName: activeViewerName,
+                actorAvatar: activeViewerAvatar,
+                characterId: post.id,
+                characterName: getPostSnippet(post),
+              }).catch((err) => console.error('Failed to notify post like:', err));
+            }
+          }}
+          onCommentAdded={(post, commentContent) => {
+            if (!effectiveIsOwner) {
+              createOwnerNotification({
+                type: 'post_comment',
+                actorId: activeViewerId,
+                actorName: activeViewerName,
+                actorAvatar: activeViewerAvatar,
+                characterId: post.id,
+                characterName: getPostSnippet(post),
+                replyContent: commentContent.slice(0, 300),
+              }).catch((err) => console.error('Failed to notify post comment:', err));
+            }
+          }}
+        />
+      )}
 
       {/* Footer disclaimer and credit */}
       <footer className="w-full max-w-4xl mx-auto px-4 text-center mt-16 text-stone-500 text-xs font-semibold leading-relaxed">
@@ -1892,13 +2057,25 @@ export default function App() {
 
       {/* Character Full Detail Modal (opening counts as a character visit) */}
       <CharacterDetailModal
-        character={isAuthenticated ? activeDetailChar : null}
+        character={
+          isAuthenticated && activeDetailChar
+            ? characters.find((c) => c.id === activeDetailChar.id) || activeDetailChar
+            : null
+        }
         isOwner={effectiveIsOwner}
         isAuthenticated={isAuthenticated}
         onClose={() => setActiveDetailChar(null)}
         onRequireAuth={() => requireAuth()}
         onDelete={handleDeleteRequest}
         onEdit={handleEditRequest}
+        onNominate={handleNominate}
+        onOpenComments={(selectedChar) => {
+          if (!isAuthenticated) {
+            requireAuth();
+            return;
+          }
+          setActiveCommentChar(selectedChar);
+        }}
         onTagClick={(tag) => {
           if (!isAuthenticated) {
             requireAuth();

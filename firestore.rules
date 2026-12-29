@@ -89,7 +89,7 @@ service cloud.firestore {
     function isValidOwnerNotification(data) {
       return data.keys().hasAll(['type', 'actorId', 'actorName', 'message', 'characterId', 'characterName', 'read', 'createdAt'])
         && data.keys().hasOnly(['type', 'actorId', 'actorName', 'actorAvatar', 'message', 'characterId', 'characterName', 'commentId', 'replyContent', 'read', 'createdAt'])
-        && (data.type == 'character_visit' || data.type == 'character_nomination' || data.type == 'comment_like' || data.type == 'comment_reply')
+        && (data.type == 'character_visit' || data.type == 'character_nomination' || data.type == 'comment_like' || data.type == 'comment_reply' || data.type == 'post_visit' || data.type == 'post_like' || data.type == 'post_comment')
         && isValidId(data.actorId)
         && data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 80
         && (!('actorAvatar' in data) || (data.actorAvatar is string && data.actorAvatar.size() <= 45000))
@@ -118,6 +118,36 @@ service cloud.firestore {
         && isValidId(data.commentId)
         && (!('replyContent' in data) || (data.replyContent is string && data.replyContent.size() <= 300))
         && data.read is bool
+        && data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidOwnerPost(data) {
+      return data.keys().hasAll(['authorId', 'authorName', 'content', 'wordCount', 'createdAt'])
+        && data.keys().hasOnly(['authorId', 'authorName', 'authorAvatar', 'content', 'wordCount', 'imageUrl', 'likes', 'likedBy', 'commentsCount', 'viewsCount', 'createdAt', 'updatedAt'])
+        && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && (!('authorAvatar' in data) || (data.authorAvatar is string && data.authorAvatar.size() <= 45000))
+        && data.content is string && data.content.size() <= 15000
+        && data.wordCount is int && data.wordCount >= 0 && data.wordCount <= 1000
+        && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 400000))
+        && (!('likes' in data) || (data.likes is int && data.likes >= 0))
+        && (!('likedBy' in data) || (data.likedBy is list && data.likedBy.size() <= 500))
+        && (!('commentsCount' in data) || (data.commentsCount is int && data.commentsCount >= 0))
+        && (!('viewsCount' in data) || (data.viewsCount is int && data.viewsCount >= 0))
+        && (data.content.size() > 0 || ('imageUrl' in data && data.imageUrl.size() > 0))
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    function isValidOwnerPostComment(data, postId) {
+      return data.keys().hasAll(['postId', 'authorId', 'authorName', 'content', 'createdAt'])
+        && data.keys().hasOnly(['postId', 'authorId', 'authorName', 'authorAvatar', 'isOwnerAuthor', 'content', 'createdAt'])
+        && data.postId is string && data.postId == postId
+        && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && (!('authorAvatar' in data) || (data.authorAvatar is string && data.authorAvatar.size() <= 45000))
+        && (!('isOwnerAuthor' in data) || data.isOwnerAuthor is bool)
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 1000
         && data.createdAt is string && data.createdAt.size() <= 64;
     }
 
@@ -222,6 +252,32 @@ service cloud.firestore {
     match /nominations/{nominationId} {
       allow read: if true;
       allow write: if true;
+    }
+
+    match /owner_posts/{postId} {
+      allow list: if true;
+      allow get: if isValidId(postId);
+      allow create: if isValidId(postId) && isValidOwnerPost(incoming());
+      allow update: if isValidId(postId)
+        && isValidOwnerPost(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['content', 'wordCount', 'imageUrl', 'updatedAt', 'authorAvatar', 'authorName']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['likes', 'likedBy']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['commentsCount']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['viewsCount'])
+        );
+      allow delete: if isValidId(postId);
+
+      match /comments/{commentId} {
+        allow list: if true;
+        allow get: if isValidId(postId) && isValidId(commentId);
+        allow create: if isValidId(postId)
+          && isValidId(commentId)
+          && isValidOwnerPostComment(incoming(), postId);
+        allow delete: if isValidId(postId) && isValidId(commentId);
+      }
     }
   }
 }

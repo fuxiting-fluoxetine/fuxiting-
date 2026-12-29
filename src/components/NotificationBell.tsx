@@ -134,10 +134,12 @@ export default function NotificationBell({
       case 'character_link_update':
         return { bg: 'bg-amber-100 text-amber-600', icon: <Link2 size={10} /> };
       case 'character_visit':
+      case 'post_visit':
         return { bg: 'bg-emerald-100 text-emerald-600', icon: <Eye size={10} /> };
       case 'character_nomination':
         return { bg: 'bg-pink-100 text-pink-dark', icon: <Award size={10} /> };
       case 'comment_like':
+      case 'post_like':
         return {
           bg: 'bg-rose-100 text-pink-deep',
           icon: <Heart size={10} className="fill-pink-deep" />,

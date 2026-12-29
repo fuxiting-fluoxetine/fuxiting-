@@ -31,6 +31,9 @@ export interface Character {
   nominations?: number;
   commentsCount?: number;
   viewsCount?: number;
+  soundUrl?: string; // YouTube URL, direct audio URL, or compressed base64 audio data URL
+  soundType?: 'youtube' | 'audio';
+  soundName?: string;
 }
 
 export interface CharacterComment {
@@ -60,7 +63,10 @@ export interface AppNotification {
     | 'character_visit'
     | 'character_nomination'
     | 'comment_like'
-    | 'comment_reply';
+    | 'comment_reply'
+    | 'post_visit'
+    | 'post_like'
+    | 'post_comment';
   actorId: string;
   actorName: string;
   actorAvatar?: string;
@@ -71,5 +77,32 @@ export interface AppNotification {
   commentId?: string;
   replyContent?: string;
   read: boolean;
+  createdAt: string;
+}
+
+export interface OwnerPost {
+  id: string;
+  authorId: string;
+  authorName: string;
+  authorAvatar?: string;
+  content: string;
+  wordCount: number;
+  imageUrl?: string;
+  likes?: number;
+  likedBy?: string[];
+  commentsCount?: number;
+  viewsCount?: number;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface OwnerPostComment {
+  id: string;
+  postId: string;
+  authorId: string;
+  authorName: string;
+  authorAvatar?: string;
+  isOwnerAuthor?: boolean;
+  content: string;
   createdAt: string;
 }

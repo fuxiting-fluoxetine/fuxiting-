@@ -1,11 +1,17 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Copy, Check, Plus, Trash2 } from 'lucide-react';
+import { Copy, Check, Plus, Trash2, Upload, Link2, Volume2, X } from 'lucide-react';
 import { Character, CharacterCategory, CharacterExtraLink } from '../types';
-import { playPop, playSuccess } from '../utils/audio';
+import { playError, playPop, playSuccess } from '../utils/audio';
 import { getGoogleDriveDirectLink } from '../utils/drive';
 import { slugifyCharacterName, buildCharacterShareUrl } from '../utils/characterLink';
 import { normalizePasswordAnswer } from '../utils/passwordAnswer';
+import { extractYouTubeSource } from './YouTubeMusicBox';
+import CharacterSoundButton, {
+  MAX_SOUND_DATA_URL_LENGTH,
+  MAX_SOUND_FILE_BYTES,
+  resolveCharacterSoundType,
+} from './CharacterSoundButton';
 
 const MIN_ANY_GENDER_LINKS = 4;
 const createEmptyExtraLinks = (): CharacterExtraLink[] =>
@@ -41,8 +47,14 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
   const [isNew, setIsNew] = useState(false);
   const [categories, setCategories] = useState<CharacterCategory[]>([]);
   const [extraLinks, setExtraLinks] = useState<CharacterExtraLink[]>(createEmptyExtraLinks);
+  const [soundMode, setSoundMode] = useState<'link' | 'upload'>('link');
+  const [soundUrl, setSoundUrl] = useState('');
+  const [soundType, setSoundType] = useState<'youtube' | 'audio' | undefined>(undefined);
+  const [soundName, setSoundName] = useState('');
+  const [soundError, setSoundError] = useState<string | null>(null);
   
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const soundFileInputRef = useRef<HTMLInputElement>(null);
 
   // Synchronize when editing character changes
   useEffect(() => {
@@ -86,6 +98,12 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
         existingExtra.push({ label: '', url: '' });
       }
       setExtraLinks(existingExtra);
+      const existingSoundUrl = editingCharacter.soundUrl || '';
+      setSoundUrl(existingSoundUrl);
+      setSoundType(editingCharacter.soundType);
+      setSoundName(editingCharacter.soundName || '');
+      setSoundMode(existingSoundUrl.startsWith('data:audio') ? 'upload' : 'link');
+      setSoundError(null);
     } else {
       // Reset form
       setName('');
@@ -106,8 +124,52 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
       setIsNew(true); // Default to new for newly added
       setCategories([]);
       setExtraLinks(createEmptyExtraLinks());
+      setSoundMode('link');
+      setSoundUrl('');
+      setSoundType(undefined);
+      setSoundName('');
+      setSoundError(null);
     }
   }, [editingCharacter, isOpen]);
+
+  const handleSoundFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setSoundError(null);
+    if (!file.type.startsWith('audio/')) {
+      setSoundError('Vui lòng chọn tệp âm thanh hợp lệ (.mp3, .wav, .ogg, .m4a...)!');
+      playError();
+      return;
+    }
+    if (file.size > MAX_SOUND_FILE_BYTES) {
+      setSoundError(
+        `File âm thanh quá lớn (${Math.round(file.size / 1024)}KB). Tối đa 350KB để lưu trực tiếp mượt mà — file dài hơn bạn hãy dán link YouTube nhé!`
+      );
+      playError();
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      if (!result || result.length > MAX_SOUND_DATA_URL_LENGTH) {
+        setSoundError('File âm thanh vượt quá giới hạn lưu trữ (350KB). Hãy dùng file ngắn hơn hoặc dán link YouTube!');
+        playError();
+        return;
+      }
+      setSoundUrl(result);
+      setSoundType('audio');
+      setSoundName(file.name.slice(0, 120));
+      playPop();
+    };
+    reader.onerror = () => {
+      setSoundError('Không đọc được file âm thanh này!');
+      playError();
+    };
+    reader.readAsDataURL(file);
+  };
 
   // Click suggestion to add tag
   const handleAddSuggestedTag = (suggested: string) => {
@@ -212,6 +274,15 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
       return;
     }
 
+    const trimmedSoundUrl = soundUrl.trim();
+    const resolvedSound = resolveCharacterSoundType(trimmedSoundUrl, soundType);
+
+    if (trimmedSoundUrl && !resolvedSound) {
+      setSoundError('Link âm thanh chưa hợp lệ! Vui lòng dán link YouTube hoặc URL file âm thanh (.mp3, .wav...).');
+      playError();
+      return;
+    }
+
     onSubmit({
       name,
       emoji,
@@ -231,6 +302,9 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
       isRecommended,
       isNew,
       categories: categories.length > 0 ? categories : undefined,
+      soundUrl: trimmedSoundUrl || (editingCharacter ? '' : undefined),
+      soundType: resolvedSound || undefined,
+      soundName: trimmedSoundUrl ? (soundName.trim().slice(0, 120) || undefined) : (editingCharacter ? '' : undefined),
     });
     
     playSuccess();
@@ -282,7 +356,7 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
               {editingCharacter ? 'Sửa Nhân Vật' : 'Đăng Tải Nhân Vật'}
             </h2>
             <p className="text-xs text-stone-400 font-medium mt-1">
-              {editingCharacter ? 'Cập nhật lại thông tin người bạn gấu hồng' : 'Tạo thêm một người bạn gấu hồng dễ thương mới'}
+              {editingCharacter ? 'Cập nhật lại thông tin nhân vật' : 'Tạo thêm một nhân vật mới'}
             </p>
           </div>
 
@@ -405,6 +479,145 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
                   )}
                 </div>
               </div>
+            </div>
+
+            {/* Optional Character Sound / Background Music (YouTube link or audio upload) */}
+            <div className="bg-pink-light/10 border-2 border-pink-light rounded-2xl p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <label className="text-xs font-bold text-pink-dark uppercase tracking-wide inline-flex items-center gap-1.5">
+                  <Volume2 size={14} />
+                  <span>Nhạc nền / Âm thanh (Tùy chọn)</span>
+                </label>
+                <div className="flex gap-1 bg-white p-0.5 rounded-full border border-pink-light">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playPop();
+                      setSoundMode('link');
+                      setSoundError(null);
+                    }}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold cursor-pointer transition-colors ${
+                      soundMode === 'link'
+                        ? 'bg-pink-dark text-white'
+                        : 'text-stone-500 hover:text-pink-dark'
+                    }`}
+                  >
+                    <Link2 size={11} />
+                    <span>Link YouTube / Audio</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playPop();
+                      setSoundMode('upload');
+                      setSoundError(null);
+                    }}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold cursor-pointer transition-colors ${
+                      soundMode === 'upload'
+                        ? 'bg-pink-dark text-white'
+                        : 'text-stone-500 hover:text-pink-dark'
+                    }`}
+                  >
+                    <Upload size={11} />
+                    <span>Tải file sound</span>
+                  </button>
+                </div>
+              </div>
+
+              {soundMode === 'link' ? (
+                <div className="space-y-1.5">
+                  <input
+                    type="text"
+                    placeholder="Dán link nhạc YouTube hoặc URL file âm thanh (.mp3, .wav...)..."
+                    value={soundUrl.startsWith('data:audio') ? '' : soundUrl}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setSoundUrl(val);
+                      setSoundError(null);
+                      if (extractYouTubeSource(val)) {
+                        setSoundType('youtube');
+                        if (!soundName) setSoundName('Nhạc YouTube');
+                      } else if (val.trim()) {
+                        setSoundType('audio');
+                      } else {
+                        setSoundType(undefined);
+                        setSoundName('');
+                      }
+                    }}
+                    className="w-full px-3.5 py-2 border-2 border-pink-light rounded-xl outline-none focus:border-pink-medium transition-colors text-xs font-medium text-stone-700 bg-white"
+                  />
+                  {soundUrl && !soundUrl.startsWith('data:audio') && extractYouTubeSource(soundUrl) && (
+                    <p className="text-[10px] text-emerald-600 font-bold">
+                      Đã nhận diện link YouTube — mặc định tắt tiếng, khách bấm icon loa để nghe!
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <div>
+                  <input
+                    ref={soundFileInputRef}
+                    type="file"
+                    accept="audio/*"
+                    onChange={handleSoundFileUpload}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playPop();
+                      soundFileInputRef.current?.click();
+                    }}
+                    className="w-full py-3 px-3 border-2 border-dashed border-pink-medium/50 hover:border-pink-medium rounded-xl bg-white hover:bg-pink-light/15 text-xs font-bold text-pink-dark cursor-pointer transition-all flex flex-col items-center gap-0.5"
+                  >
+                    <span>Nhấp để tải file âm thanh (.mp3, .wav, .ogg, .m4a)</span>
+                    <span className="text-[10px] font-medium text-stone-400">
+                      Tối đa 350KB (âm thanh dài hơn nên dán link YouTube)
+                    </span>
+                  </button>
+                </div>
+              )}
+
+              {soundError && (
+                <p className="text-[10.5px] font-bold text-red-500 bg-red-50 border border-red-200 rounded-xl px-2.5 py-1.5">
+                  {soundError}
+                </p>
+              )}
+
+              {soundUrl && (
+                <div className="flex items-center justify-between gap-2 bg-white border border-pink-light rounded-xl px-3 py-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <CharacterSoundButton
+                      soundUrl={soundUrl}
+                      soundType={soundType}
+                      soundName={soundName}
+                      resetKey={`preview_${soundUrl.slice(0, 32)}`}
+                      onError={(msg) => setSoundError(msg)}
+                    />
+                    <span className="text-[11px] font-semibold text-stone-600 truncate">
+                      {soundName ||
+                        (soundType === 'youtube' ? 'Nhạc YouTube' : 'File âm thanh đã gắn')}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playPop();
+                      setSoundUrl('');
+                      setSoundType(undefined);
+                      setSoundName('');
+                      setSoundError(null);
+                    }}
+                    className="p-1 rounded-full text-stone-400 hover:text-red-500 hover:bg-red-50 cursor-pointer transition-colors shrink-0"
+                    title="Gỡ âm thanh"
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+              )}
+
+              <p className="text-[10px] text-stone-400 font-medium">
+                Mặc định sẽ tắt tiếng — khi khách mở nhân vật và nhấn vào icon loa mới phát.
+              </p>
             </div>
 
             {/* Short Description (500 chars limit) */}

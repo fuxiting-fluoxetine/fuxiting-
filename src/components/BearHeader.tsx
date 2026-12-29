@@ -204,18 +204,6 @@ export default function BearHeader({ characters, onSelectCharacter, user, onRequ
     setIsSleeping(nextIds.length >= DAILY_MAX_RECOMMENDATIONS);
     saveBearDailyState(user, updatedState);
     playSuccess();
-
-    if (nextIds.length >= DAILY_MAX_RECOMMENDATIONS) {
-      showBearToast(
-        `Đề xuất 2/2: ${selected.name}! Nhấn vào tên bên dưới để xem (reset vào ngày mai).`,
-        3600
-      );
-    } else {
-      showBearToast(
-        `Đề xuất 1/2: ${selected.name}! Nhấn vào tên bên dưới để xem nhé.`,
-        3200
-      );
-    }
   };
 
   const handleCharClick = (char: Character) => {
@@ -402,27 +390,23 @@ export default function BearHeader({ characters, onSelectCharacter, user, onRequ
             >
               <span>ÔI VL!</span>
             </motion.div>
-          ) : rawClickCount > 0 || recommendedIds.length > 0 ? (
+          ) : rawClickCount > 0 &&
+            rawClickCount % CLICKS_PER_RECOMMENDATION !== 0 &&
+            recommendedIds.length < DAILY_MAX_RECOMMENDATIONS ? (
             <motion.div
               key="charging"
               initial={{ opacity: 0, y: -5 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0 }}
               className={`text-xs font-bold px-3 py-1 rounded-full shadow-xs ${
-                recommendedIds.length >= DAILY_MAX_RECOMMENDATIONS
-                  ? 'bg-stone-100 text-stone-500 border border-stone-200'
-                  : rawClickCount < CLICKS_PER_RECOMMENDATION
-                    ? 'bg-pink-100 text-pink-dark border border-pink-200'
-                    : 'bg-pink-200 text-pink-deep border border-pink-300'
+                rawClickCount < CLICKS_PER_RECOMMENDATION
+                  ? 'bg-pink-100 text-pink-dark border border-pink-200'
+                  : 'bg-pink-200 text-pink-deep border border-pink-300'
               }`}
             >
-              {recommendedIds.length >= DAILY_MAX_RECOMMENDATIONS
-                ? `Đã đề xuất đủ ${DAILY_MAX_RECOMMENDATIONS}/${DAILY_MAX_RECOMMENDATIONS} hôm nay (reset vào ngày mai)`
-                : rawClickCount < CLICKS_PER_RECOMMENDATION
-                  ? `Đang tìm nhân vật: ${rawClickCount}/${CLICKS_PER_RECOMMENDATION}...`
-                  : rawClickCount === CLICKS_PER_RECOMMENDATION
-                    ? `Đã đề xuất 1/${DAILY_MAX_RECOMMENDATIONS} hôm nay — nhấn thêm ${CLICKS_PER_RECOMMENDATION} lần để tìm tiếp!`
-                    : `Đang tìm nhân vật tiếp theo: ${rawClickCount}/${CLICKS_PER_RECOMMENDATION * DAILY_MAX_RECOMMENDATIONS}...`}
+              {rawClickCount < CLICKS_PER_RECOMMENDATION
+                ? `Đang tìm nhân vật: ${rawClickCount}/${CLICKS_PER_RECOMMENDATION}...`
+                : `Đang tìm nhân vật tiếp theo: ${rawClickCount}/${CLICKS_PER_RECOMMENDATION * DAILY_MAX_RECOMMENDATIONS}...`}
             </motion.div>
           ) : null}
         </AnimatePresence>

@@ -1,5 +1,11 @@
-import { AppNotification, Character, CharacterComment } from '../types';
+import { AppNotification, Character, CharacterComment, OwnerPost, OwnerPostComment } from '../types';
 import { auth, db } from '../firebase';
+import {
+  countPostWords,
+  MAX_POST_CONTENT_LENGTH,
+  MAX_POST_IMAGE_LENGTH,
+  MAX_POST_WORDS,
+} from './postImage';
 import {
   collection,
   getDoc,
@@ -387,7 +393,14 @@ export const createGlobalLinkUpdateNotification = async (payload: {
 };
 
 export const createOwnerNotification = async (payload: {
-  type: 'character_visit' | 'character_nomination' | 'comment_like' | 'comment_reply';
+  type:
+    | 'character_visit'
+    | 'character_nomination'
+    | 'comment_like'
+    | 'comment_reply'
+    | 'post_visit'
+    | 'post_like'
+    | 'post_comment';
   actorId: string;
   actorName: string;
   actorAvatar?: string;
@@ -418,6 +431,12 @@ export const createOwnerNotification = async (payload: {
     message = `${actorName} đã đề cử ${charName}`;
   } else if (payload.type === 'comment_like') {
     message = `${actorName} đã thích bình luận của bạn`;
+  } else if (payload.type === 'post_visit') {
+    message = `${actorName} đã xem mục ${charName}`;
+  } else if (payload.type === 'post_like') {
+    message = `${actorName} đã thích bài viết: ${charName}`;
+  } else if (payload.type === 'post_comment') {
+    message = `${actorName} bình luận bài viết: ${trimmedReply || ''}`.trim();
   } else {
     message = `${actorName} phản hồi: ${trimmedReply || ''}`.trim();
   }
@@ -713,3 +732,270 @@ export function subscribeToNotifications(
     unsubUser();
   };
 }
+
+export function subscribeOwnerPosts(
+  onUpdate: (posts: OwnerPost[]) => void
+): () => void {
+  const postsQ = query(
+    collection(db, 'owner_posts'),
+    orderBy('createdAt', 'desc'),
+    limit(50)
+  );
+  return onSnapshot(
+    postsQ,
+    (snapshot) => {
+      const next: OwnerPost[] = snapshot.docs.map((docSnap) => {
+        const d = docSnap.data() as any;
+        return {
+          id: docSnap.id,
+          authorId: String(d.authorId || ''),
+          authorName: String(d.authorName || ''),
+          authorAvatar: typeof d.authorAvatar === 'string' ? d.authorAvatar : undefined,
+          content: String(d.content || ''),
+          wordCount: typeof d.wordCount === 'number' ? d.wordCount : countPostWords(String(d.content || '')),
+          imageUrl: typeof d.imageUrl === 'string' && d.imageUrl ? d.imageUrl : undefined,
+          likes: typeof d.likes === 'number' ? Math.max(0, d.likes) : 0,
+          likedBy: Array.isArray(d.likedBy) ? d.likedBy.filter((x: unknown) => typeof x === 'string') : [],
+          commentsCount: typeof d.commentsCount === 'number' ? Math.max(0, d.commentsCount) : 0,
+          viewsCount: typeof d.viewsCount === 'number' ? Math.max(0, d.viewsCount) : 0,
+          createdAt: String(d.createdAt || ''),
+          updatedAt: typeof d.updatedAt === 'string' ? d.updatedAt : undefined,
+        };
+      });
+      onUpdate(next);
+    },
+    (err) => {
+      console.error('Owner posts listener error:', err);
+    }
+  );
+}
+
+export async function createOwnerPost(params: {
+  authorId: string;
+  authorName: string;
+  authorAvatar?: string;
+  content: string;
+  imageUrl?: string;
+}): Promise<OwnerPost> {
+  const trimmedContent = (params.content || '').trim();
+  const trimmedImage = (params.imageUrl || '').trim();
+  const wordCount = countPostWords(trimmedContent);
+
+  if (!trimmedContent && !trimmedImage) {
+    throw new Error('Vui lòng nhập nội dung hoặc thêm ảnh trước khi đăng!');
+  }
+  if (wordCount > MAX_POST_WORDS) {
+    throw new Error(`Bài viết vượt quá giới hạn ${MAX_POST_WORDS} từ (${wordCount} từ)!`);
+  }
+  if (trimmedContent.length > MAX_POST_CONTENT_LENGTH) {
+    throw new Error('Nội dung quá dài, vui lòng rút gọn bớt!');
+  }
+  if (trimmedImage.length > MAX_POST_IMAGE_LENGTH) {
+    throw new Error('Ảnh quá lớn, vui lòng chọn ảnh nhẹ hơn hoặc dùng link ảnh!');
+  }
+
+  const createdAt = new Date().toISOString();
+  const safeAvatar =
+    params.authorAvatar && params.authorAvatar.length <= AVATAR_MAX_LENGTH
+      ? params.authorAvatar
+      : undefined;
+
+  const payload = cleanData({
+    authorId: params.authorId,
+    authorName: params.authorName.trim().slice(0, 80),
+    authorAvatar: safeAvatar,
+    content: trimmedContent,
+    wordCount,
+    imageUrl: trimmedImage || undefined,
+    createdAt,
+  });
+
+  try {
+    const docRef = await addDoc(collection(db, 'owner_posts'), payload);
+    return { id: docRef.id, ...payload } as OwnerPost;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, 'owner_posts');
+  }
+}
+
+export async function updateOwnerPost(
+  postId: string,
+  params: {
+    content: string;
+    imageUrl?: string;
+    authorName?: string;
+    authorAvatar?: string;
+  }
+): Promise<void> {
+  const trimmedContent = (params.content || '').trim();
+  const trimmedImage = (params.imageUrl || '').trim();
+  const wordCount = countPostWords(trimmedContent);
+
+  if (!trimmedContent && !trimmedImage) {
+    throw new Error('Bài viết cần có nội dung hoặc hình ảnh!');
+  }
+  if (wordCount > MAX_POST_WORDS) {
+    throw new Error(`Bài viết vượt quá giới hạn ${MAX_POST_WORDS} từ (${wordCount} từ)!`);
+  }
+  if (trimmedContent.length > MAX_POST_CONTENT_LENGTH) {
+    throw new Error('Nội dung quá dài, vui lòng rút gọn bớt!');
+  }
+  if (trimmedImage.length > MAX_POST_IMAGE_LENGTH) {
+    throw new Error('Ảnh quá lớn, vui lòng chọn ảnh nhẹ hơn hoặc dùng link ảnh!');
+  }
+
+  const safeAvatar =
+    params.authorAvatar && params.authorAvatar.length <= AVATAR_MAX_LENGTH
+      ? params.authorAvatar
+      : undefined;
+
+  const payload = cleanData({
+    content: trimmedContent,
+    wordCount,
+    imageUrl: trimmedImage,
+    updatedAt: new Date().toISOString(),
+    authorName: params.authorName ? params.authorName.trim().slice(0, 80) : undefined,
+    authorAvatar: safeAvatar,
+  });
+
+  const path = `owner_posts/${postId}`;
+  try {
+    await updateDoc(doc(db, 'owner_posts', postId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteOwnerPost(postId: string): Promise<void> {
+  const path = `owner_posts/${postId}`;
+  try {
+    await deleteDoc(doc(db, 'owner_posts', postId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function incrementOwnerPostViews(postId: string): Promise<void> {
+  if (!isValidFirestoreId(postId)) return;
+  try {
+    await updateDoc(doc(db, 'owner_posts', postId), {
+      viewsCount: increment(1),
+    });
+  } catch (error) {
+    console.error('Failed to increment post views:', error);
+  }
+}
+
+export async function toggleOwnerPostLike(params: {
+  post: OwnerPost;
+  userId: string;
+}): Promise<{ liked: boolean; likes: number; likedBy: string[] }> {
+  const { post, userId } = params;
+  const currentLikedBy = Array.isArray(post.likedBy) ? post.likedBy : [];
+  const alreadyLiked = currentLikedBy.includes(userId);
+  const nextLikedBy = alreadyLiked
+    ? currentLikedBy.filter((id) => id !== userId)
+    : [...currentLikedBy, userId].slice(-500);
+  const nextLikes = Math.max(0, nextLikedBy.length);
+
+  const path = `owner_posts/${post.id}`;
+  try {
+    await updateDoc(doc(db, 'owner_posts', post.id), {
+      likes: nextLikes,
+      likedBy: nextLikedBy,
+    });
+    return { liked: !alreadyLiked, likes: nextLikes, likedBy: nextLikedBy };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export function subscribeOwnerPostComments(
+  postId: string,
+  onUpdate: (comments: OwnerPostComment[]) => void
+): () => void {
+  const commentsQ = query(
+    collection(db, 'owner_posts', postId, 'comments'),
+    orderBy('createdAt', 'asc'),
+    limit(100)
+  );
+  return onSnapshot(
+    commentsQ,
+    (snapshot) => {
+      const next: OwnerPostComment[] = snapshot.docs.map((docSnap) => {
+        const d = docSnap.data() as any;
+        return {
+          id: docSnap.id,
+          postId: String(d.postId || postId),
+          authorId: String(d.authorId || ''),
+          authorName: String(d.authorName || ''),
+          authorAvatar: typeof d.authorAvatar === 'string' ? d.authorAvatar : undefined,
+          isOwnerAuthor: !!d.isOwnerAuthor,
+          content: String(d.content || ''),
+          createdAt: String(d.createdAt || ''),
+        };
+      });
+      onUpdate(next);
+    },
+    (err) => {
+      console.error(`Post comments listener error (${postId}):`, err);
+    }
+  );
+}
+
+export async function addOwnerPostComment(params: {
+  postId: string;
+  authorId: string;
+  authorName: string;
+  authorAvatar?: string;
+  isOwnerAuthor?: boolean;
+  content: string;
+}): Promise<OwnerPostComment> {
+  const trimmed = (params.content || '').trim();
+  if (!trimmed) throw new Error('Vui lòng nhập nội dung bình luận!');
+  if (trimmed.length > 1000) throw new Error('Bình luận tối đa 1000 ký tự!');
+
+  const safeAvatar =
+    params.authorAvatar && params.authorAvatar.length <= AVATAR_MAX_LENGTH
+      ? params.authorAvatar
+      : undefined;
+
+  const createdAt = new Date().toISOString();
+  const payload = cleanData({
+    postId: params.postId,
+    authorId: params.authorId,
+    authorName: params.authorName.trim().slice(0, 80) || 'Thành viên',
+    authorAvatar: safeAvatar,
+    isOwnerAuthor: !!params.isOwnerAuthor,
+    content: trimmed,
+    createdAt,
+  });
+
+  const path = `owner_posts/${params.postId}/comments`;
+  try {
+    const docRef = await addDoc(collection(db, 'owner_posts', params.postId, 'comments'), payload);
+    await updateDoc(doc(db, 'owner_posts', params.postId), {
+      commentsCount: increment(1),
+    }).catch(() => {});
+    return { id: docRef.id, ...payload } as OwnerPostComment;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function deleteOwnerPostComment(
+  postId: string,
+  commentId: string
+): Promise<void> {
+  const path = `owner_posts/${postId}/comments/${commentId}`;
+  try {
+    await deleteDoc(doc(db, 'owner_posts', postId, 'comments', commentId));
+    await updateDoc(doc(db, 'owner_posts', postId), {
+      commentsCount: increment(-1),
+    }).catch(() => {});
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+

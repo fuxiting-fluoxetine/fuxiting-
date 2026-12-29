@@ -1,10 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Check, Copy, Lock, Share2, X } from 'lucide-react';
+import { Check, Copy, Lock, MessageCircle, Share2, X } from 'lucide-react';
 import { Character } from '../types';
 import { playError, playPop, playUnlock } from '../utils/audio';
 import { buildCharacterWebUrl } from '../utils/characterLink';
 import { normalizePasswordAnswer } from '../utils/passwordAnswer';
+import CharacterSoundButton from './CharacterSoundButton';
+import { isCharacterNew, isCharacterTrending } from '../utils/characterStatus';
 
 interface CharacterDetailModalProps {
   character: Character | null;
@@ -14,6 +16,8 @@ interface CharacterDetailModalProps {
   onRequireAuth: () => void;
   onDelete: (id: string) => void;
   onEdit: (character: Character) => void;
+  onNominate: (id: string) => void;
+  onOpenComments: (character: Character) => void;
   onTagClick?: (tag: string) => void;
   onCopyLink?: (characterName: string) => void;
 }
@@ -26,6 +30,8 @@ export default function CharacterDetailModal({
   onRequireAuth,
   onDelete,
   onEdit,
+  onNominate,
+  onOpenComments,
   onTagClick,
   onCopyLink,
 }: CharacterDetailModalProps) {
@@ -187,6 +193,14 @@ export default function CharacterDetailModal({
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
+              {character.soundUrl && (
+                <CharacterSoundButton
+                  soundUrl={character.soundUrl}
+                  soundType={character.soundType}
+                  soundName={character.soundName}
+                  resetKey={character.id}
+                />
+              )}
               <button
                 type="button"
                 onClick={handleShareButtonClick}
@@ -278,9 +292,9 @@ export default function CharacterDetailModal({
             {((Array.isArray(character.categories) && character.categories.length > 0) ||
               (Array.isArray(character.tags) && character.tags.length > 0) ||
               character.topic ||
-              character.isTrending ||
+              isCharacterTrending(character) ||
               character.isRecommended ||
-              character.isNew) && (
+              isCharacterNew(character)) && (
               <div className="flex flex-wrap gap-1.5 items-center justify-center">
                 {Array.isArray(character.categories) &&
                   character.categories.map((cat) => (
@@ -291,9 +305,9 @@ export default function CharacterDetailModal({
                       {cat}
                     </span>
                   ))}
-                {character.isTrending && (
+                {isCharacterTrending(character) && (
                   <span className="bg-amber-50 text-amber-700 px-2 py-0.5 rounded-md text-[11px] font-bold border border-amber-200">
-                    Xu hướng
+                    Đang xu hướng
                   </span>
                 )}
                 {character.isRecommended && (
@@ -301,7 +315,7 @@ export default function CharacterDetailModal({
                     Đề cử
                   </span>
                 )}
-                {character.isNew && (
+                {isCharacterNew(character) && (
                   <span className="bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded-md text-[11px] font-bold border border-emerald-200">
                     Mới đăng tải
                   </span>
@@ -363,36 +377,49 @@ export default function CharacterDetailModal({
               return (
                 <div className="flex flex-col gap-1">
                   <span className="font-bold text-pink-dark">Cuộc đời của họ:</span>
-                  <div className="text-xs bg-[#fff9fa] p-3 rounded-2xl border border-dashed border-pink-medium/60 whitespace-pre-wrap leading-relaxed text-stone-600">
+                  <div
+                    role={needsTruncate ? 'button' : undefined}
+                    tabIndex={needsTruncate ? 0 : undefined}
+                    onClick={() => {
+                      if (!needsTruncate) return;
+                      if (window.getSelection()?.toString()) return;
+                      playPop();
+                      setIsStoryExpanded((prev) => !prev);
+                    }}
+                    onKeyDown={(e) => {
+                      if (!needsTruncate) return;
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        playPop();
+                        setIsStoryExpanded((prev) => !prev);
+                      }
+                    }}
+                    title={
+                      needsTruncate
+                        ? isStoryExpanded
+                          ? 'Nhấn 1 lần để thu gọn'
+                          : 'Nhấn để xem thêm'
+                        : undefined
+                    }
+                    className={`text-xs bg-[#fff9fa] p-3 rounded-2xl border border-dashed border-pink-medium/60 whitespace-pre-wrap leading-relaxed text-stone-600 transition-colors ${
+                      needsTruncate ? 'cursor-pointer hover:bg-pink-light/20 select-text' : ''
+                    }`}
+                  >
                     {isStoryExpanded || !needsTruncate ? (
                       <>
                         <span>{rawStory}</span>
                         {needsTruncate && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              playPop();
-                              setIsStoryExpanded(false);
-                            }}
-                            className="ml-1.5 text-pink-dark font-bold hover:underline cursor-pointer"
-                          >
-                            Thu gọn
-                          </button>
+                          <span className="block mt-2 text-right text-[10.5px] text-pink-dark/80 font-bold">
+                            (Nhấn vào khung để thu gọn)
+                          </span>
                         )}
                       </>
                     ) : (
                       <span>
                         {previewText}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            playPop();
-                            setIsStoryExpanded(true);
-                          }}
-                          className="text-pink-dark font-bold hover:underline cursor-pointer"
-                        >
+                        <span className="text-pink-dark font-bold hover:underline">
                           ...xem thêm
-                        </button>
+                        </span>
                       </span>
                     )}
                   </div>
@@ -559,6 +586,44 @@ export default function CharacterDetailModal({
               >
                 <span>Facebook creator</span>
               </a>
+            </div>
+            {/* Compact Nomination & Comment Row (inside scroll area so it never covers Cuộc đời của họ) */}
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  playPop();
+                  if (!isAuthenticated) {
+                    onRequireAuth();
+                    return;
+                  }
+                  onNominate(character.id);
+                }}
+                className="flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl bg-pink-light/30 hover:bg-pink-light/65 active:scale-95 border border-pink-medium/35 text-pink-accent hover:text-pink-deep font-bold text-xs transition-all cursor-pointer"
+                title="Đề cử nhân vật"
+              >
+                <svg className="w-4 h-4 fill-pink-accent shrink-0" viewBox="0 0 24 24">
+                  <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+                </svg>
+                <span>Đề cử: {Math.max(0, character.nominations || 0)}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  playPop();
+                  if (!isAuthenticated) {
+                    onRequireAuth();
+                    return;
+                  }
+                  onOpenComments(character);
+                }}
+                className="flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl bg-pink-light/30 hover:bg-pink-light/65 active:scale-95 border border-pink-medium/35 text-pink-accent hover:text-pink-deep font-bold text-xs transition-all cursor-pointer"
+                title="Xem và viết bình luận"
+              >
+                <MessageCircle size={16} className="shrink-0" />
+                <span>Bình luận: {Math.max(0, character.commentsCount || 0)}</span>
+              </button>
             </div>
           </div>
 

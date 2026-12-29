@@ -61,7 +61,10 @@
         "nominations": { "type": "number" },
         "commentsCount": { "type": "number" },
         "viewsCount": { "type": "number" },
-        "extraLinks": { "type": "array" }
+        "extraLinks": { "type": "array" },
+        "soundUrl": { "type": "string", "maxLength": 550000 },
+        "soundType": { "type": "string", "enum": ["youtube", "audio"] },
+        "soundName": { "type": "string", "maxLength": 120 }
       },
       "required": ["name", "privacy", "createdAt"]
     },
@@ -108,7 +111,7 @@
       "description": "Owner-targeted notification for character visits, nominations, and comment interactions",
       "type": "object",
       "properties": {
-        "type": { "type": "string", "enum": ["character_visit", "character_nomination", "comment_like", "comment_reply"] },
+        "type": { "type": "string", "enum": ["character_visit", "character_nomination", "comment_like", "comment_reply", "post_visit", "post_like", "post_comment"] },
         "actorId": { "type": "string", "maxLength": 128 },
         "actorName": { "type": "string", "minLength": 1, "maxLength": 80 },
         "actorAvatar": { "type": "string", "maxLength": 45000 },
@@ -154,6 +157,41 @@
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["uid", "displayName", "avatarUrl", "updatedAt"]
+    },
+    "OwnerPost": {
+      "title": "OwnerPost",
+      "description": "Public owner post in the 'Không ai hỏi, nhưng...' section (up to 1000 words, optional image)",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "authorAvatar": { "type": "string", "maxLength": 45000 },
+        "content": { "type": "string", "maxLength": 15000 },
+        "wordCount": { "type": "number" },
+        "imageUrl": { "type": "string", "maxLength": 400000 },
+        "likes": { "type": "number" },
+        "likedBy": { "type": "array" },
+        "commentsCount": { "type": "number" },
+        "viewsCount": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["authorId", "authorName", "content", "wordCount", "createdAt"]
+    },
+    "OwnerPostComment": {
+      "title": "OwnerPostComment",
+      "description": "Comment on an owner post inside 'Không ai hỏi, nhưng...'",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string", "maxLength": 128 },
+        "authorId": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "authorAvatar": { "type": "string", "maxLength": 45000 },
+        "isOwnerAuthor": { "type": "boolean" },
+        "content": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["postId", "authorId", "authorName", "content", "createdAt"]
     }
   },
   "firestore": {
@@ -196,6 +234,14 @@
     "/profiles/{profileId}": {
       "schema": "PublicProfile",
       "description": "Public display name and avatar profiles"
+    },
+    "/owner_posts/{postId}": {
+      "schema": "OwnerPost",
+      "description": "Public owner posts for 'Không ai hỏi, nhưng...'"
+    },
+    "/owner_posts/{postId}/comments/{commentId}": {
+      "schema": "OwnerPostComment",
+      "description": "Comments on owner posts"
     }
   }
 }
