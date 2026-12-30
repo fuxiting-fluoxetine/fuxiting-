@@ -254,7 +254,7 @@ export default function CharacterCard({
 
         {/* Nomination, Comments & View Count Section (visible to both owner and guests) */}
         <div className="mt-auto pt-1.5 border-t border-dashed border-pink-light/80 flex flex-col gap-1">
-          <div className="grid grid-cols-2 gap-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1">
             <button
               type="button"
               onClick={(e) => {
@@ -266,13 +266,13 @@ export default function CharacterCard({
                 }
                 onNominate(character.id);
               }}
-              className="inline-flex items-center justify-center gap-1 py-1 px-1 rounded-lg bg-pink-light/25 hover:bg-pink-light/60 active:scale-95 border border-pink-light/70 text-pink-accent hover:text-pink-deep transition-all cursor-pointer"
+              className="inline-flex items-center justify-center gap-1 py-1 px-2 rounded-lg bg-pink-light/25 hover:bg-pink-light/60 active:scale-95 border border-pink-light/70 text-pink-accent hover:text-pink-deep transition-all cursor-pointer min-w-0"
               title="Đề cử nhân vật"
             >
               <svg className="w-3.5 h-3.5 fill-pink-accent shrink-0" viewBox="0 0 24 24">
                 <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
               </svg>
-              <span className="text-[9.5px] sm:text-[10.5px] font-bold leading-none whitespace-nowrap">
+              <span className="text-[10px] sm:text-[10.5px] font-bold leading-none whitespace-nowrap">
                 Đề cử: {Math.max(0, character.nominations || 0)}
               </span>
             </button>
@@ -288,11 +288,11 @@ export default function CharacterCard({
                 }
                 onOpenComments(character);
               }}
-              className="inline-flex items-center justify-center gap-1 py-1 px-1 rounded-lg bg-pink-light/25 hover:bg-pink-light/60 active:scale-95 border border-pink-light/70 text-pink-accent hover:text-pink-deep transition-all cursor-pointer"
+              className="inline-flex items-center justify-center gap-1 py-1 px-2 rounded-lg bg-pink-light/25 hover:bg-pink-light/60 active:scale-95 border border-pink-light/70 text-pink-accent hover:text-pink-deep transition-all cursor-pointer min-w-0"
               title="Xem và viết bình luận"
             >
               <MessageCircle size={14} className="shrink-0" />
-              <span className="text-[9.5px] sm:text-[10.5px] font-bold leading-none whitespace-nowrap">
+              <span className="text-[10px] sm:text-[10.5px] font-bold leading-none whitespace-nowrap">
                 Bình luận: {Math.max(0, character.commentsCount || 0)}
               </span>
             </button>

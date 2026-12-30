@@ -8,6 +8,7 @@ import {
   updateCommentContent,
   toggleCommentLike,
   deleteComment,
+  syncCharacterCommentsCount,
   createUserCommentNotification,
   createOwnerNotification,
 } from '../utils/api';
@@ -56,7 +57,14 @@ export default function CommentsModal({
       .then((list) => {
         if (!active) return;
         setComments(list);
-        onCountChange(character.id, list.length);
+        const actualCount = list.length;
+        onCountChange(character.id, actualCount);
+        const storedCount = Math.max(0, character.commentsCount || 0);
+        if (actualCount < 100 && actualCount !== storedCount) {
+          syncCharacterCommentsCount(character.id, actualCount).catch((syncErr) => {
+            console.error('Failed to reconcile character commentsCount', syncErr);
+          });
+        }
       })
       .catch((err) => {
         console.error('Failed to load comments', err);

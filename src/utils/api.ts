@@ -211,11 +211,15 @@ export const addComment = async (
 
   try {
     const docRef = await addDoc(collection(db, 'characters', characterId, 'comments'), newCommentData);
-    await setDoc(
-      doc(db, 'characters', characterId),
-      { commentsCount: increment(1) },
-      { merge: true }
-    );
+    try {
+      await setDoc(
+        doc(db, 'characters', characterId),
+        { commentsCount: increment(1) },
+        { merge: true }
+      );
+    } catch (countErr) {
+      console.error('Failed to increment character commentsCount:', countErr);
+    }
     return {
       id: docRef.id,
       ...newCommentData,
@@ -272,13 +276,30 @@ export const deleteComment = async (characterId: string, commentId: string): Pro
   const path = `characters/${characterId}/comments/${commentId}`;
   try {
     await deleteDoc(doc(db, 'characters', characterId, 'comments', commentId));
-    await setDoc(
-      doc(db, 'characters', characterId),
-      { commentsCount: increment(-1) },
-      { merge: true }
-    );
+    try {
+      await setDoc(
+        doc(db, 'characters', characterId),
+        { commentsCount: increment(-1) },
+        { merge: true }
+      );
+    } catch (countErr) {
+      console.error('Failed to decrement character commentsCount:', countErr);
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
+  }
+};
+
+export const syncCharacterCommentsCount = async (
+  characterId: string,
+  count: number
+): Promise<void> => {
+  const path = `characters/${characterId}`;
+  const safeCount = Math.max(0, Math.floor(count));
+  try {
+    await setDoc(doc(db, 'characters', characterId), { commentsCount: safeCount }, { merge: true });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
   }
 };
 
