@@ -282,11 +282,35 @@ export default function BearHeader({ characters, onSelectCharacter, user, onRequ
         }
       >
         {/* SVG Bear Body - Omitted for brevity, keeping same as original */}
-        <svg viewBox="0 0 200 200" width="100%" height="100%">
+        <svg viewBox="0 0 200 200" width="100%" height="100%" className="overflow-visible">
           {/* ... SVG paths ... */}
-          {/* Angle Wings */}
-          <ellipse cx="60" cy="100" rx="28" ry="14" fill="#e0f2fe" transform="rotate(-25 60 100)" opacity="0.85" />
-          <ellipse cx="140" cy="100" rx="28" ry="14" fill="#e0f2fe" transform="rotate(25 140 100)" opacity="0.85" />
+          {/* White Angel Wings (flap every ~1s) */}
+          <g className="animate-wing-left">
+            <ellipse
+              cx="56"
+              cy="98"
+              rx="30"
+              ry="14"
+              fill="#ffffff"
+              stroke="#e0f2fe"
+              strokeWidth="2"
+              transform="rotate(-24 56 98)"
+              opacity="0.96"
+            />
+          </g>
+          <g className="animate-wing-right">
+            <ellipse
+              cx="144"
+              cy="98"
+              rx="30"
+              ry="14"
+              fill="#ffffff"
+              stroke="#e0f2fe"
+              strokeWidth="2"
+              transform="rotate(24 144 98)"
+              opacity="0.96"
+            />
+          </g>
           
           {/* Ears background/outer */}
           <circle cx="65" cy="70" r="23" fill="#ffb3c1" />
@@ -366,15 +390,39 @@ export default function BearHeader({ characters, onSelectCharacter, user, onRequ
             <path d="M 100 125 Q 102 135 98 140" stroke="#bfdbfe" strokeWidth="2" fill="none" strokeLinecap="round" />
           )}
 
-          {/* Sleeping zzzz */}
-          {isSleeping && (
-            <foreignObject x="120" y="50" width="100" height="100">
-              <motion.div initial={{ opacity: 0, y: 0 }} animate={{ opacity: 1, y: -20 }} className="text-3xl text-blue-500">
-                Zzz
-              </motion.div>
-            </foreignObject>
-          )}
         </svg>
+
+        {/* Dreamy floating Zzz overlay (outside SVG so it never clips) */}
+        {isSleeping && (
+          <div className="pointer-events-none select-none absolute top-9 right-5 w-16 h-20 overflow-visible">
+            {[
+              { label: 'z', size: 'text-base', delay: 0, driftX: [0, 8, 14, 20], riseY: [6, -12, -28, -44], rot: [-10, 6, -6, 8] },
+              { label: 'z', size: 'text-xl', delay: 0.95, driftX: [4, 14, 20, 28], riseY: [2, -16, -34, -52], rot: [8, -8, 10, -4] },
+              { label: 'Z', size: 'text-2xl', delay: 1.9, driftX: [8, 16, 26, 34], riseY: [-2, -20, -40, -60], rot: [-6, 10, -6, 12] },
+            ].map((item, idx) => (
+              <motion.span
+                key={idx}
+                initial={{ opacity: 0, scale: 0.6, x: item.driftX[0], y: item.riseY[0], rotate: item.rot[0] }}
+                animate={{
+                  opacity: [0, 0.95, 0.85, 0],
+                  scale: [0.6, 0.95, 1.15, 1.25],
+                  x: item.driftX,
+                  y: item.riseY,
+                  rotate: item.rot,
+                }}
+                transition={{
+                  duration: 2.85,
+                  delay: item.delay,
+                  repeat: Infinity,
+                  ease: 'easeInOut',
+                }}
+                className={`absolute bottom-0 left-0 font-display italic font-bold text-sky-500 drop-shadow-[0_2px_4px_rgba(255,255,255,0.95)] ${item.size}`}
+              >
+                {item.label}
+              </motion.span>
+            ))}
+          </div>
+        )}
       </motion.div>
 
       {/* Charge Status & Explosion Info */}
@@ -454,10 +502,10 @@ export default function BearHeader({ characters, onSelectCharacter, user, onRequ
       )}
 
       {/* Heading details ... */}
-      <h1 className="font-display text-4xl md:text-5xl font-bold text-pink-dark tracking-tight drop-shadow-[0_2px_4px_rgba(255,255,255,0.8)] flex items-center justify-center gap-2">
+      <h1 className="font-signature w-full text-center text-[clamp(3rem,12vw,5.25rem)] font-normal text-pink-dark leading-[1.25] tracking-normal px-3 py-1.5 whitespace-nowrap drop-shadow-[0_2px_4px_rgba(255,255,255,0.8)]">
         Phục Hi Đinh
       </h1>
-      <p className="font-display text-sm md:text-base text-stone-500 font-medium mt-2 max-w-md mx-auto">
+      <p className="font-display w-full text-center text-sm md:text-base text-stone-500 font-medium mt-0.5 mx-auto">
         Fluoxetine
       </p>
     </header>

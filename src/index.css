@@ -1,9 +1,10 @@
-@import url('https://fonts.googleapis.com/css2?family=Quicksand:wght@400;500;600;700&family=Tinos:ital,wght@0,400;0,700;1,400;1,700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Alex+Brush&family=Quicksand:wght@400;500;600;700&family=Tinos:ital,wght@0,400;0,700;1,400;1,700&display=swap');
 @import "tailwindcss";
 
 @theme {
   --font-sans: "Quicksand", "Times New Roman", "Tinos", ui-sans-serif, sans-serif;
   --font-display: "Times New Roman", "Tinos", Times, serif;
+  --font-signature: "Alex Brush", "Tinos", Georgia, cursive;
   
   --color-pink-bg: #ffe5ec;
   --color-pink-light: #fff0f3;
@@ -69,6 +70,30 @@ body {
 
 .animate-cloud-right {
   animation: cloud-move-right 16s ease-in-out infinite;
+}
+
+@keyframes wing-flap-left {
+  0%, 66%, 100% { transform: rotate(0deg); }
+  76% { transform: rotate(-24deg) scaleY(1.06); }
+  86% { transform: rotate(10deg) scaleY(0.96); }
+}
+
+@keyframes wing-flap-right {
+  0%, 66%, 100% { transform: rotate(0deg); }
+  76% { transform: rotate(24deg) scaleY(1.06); }
+  86% { transform: rotate(-10deg) scaleY(0.96); }
+}
+
+.animate-wing-left {
+  transform-box: view-box;
+  transform-origin: 76px 104px;
+  animation: wing-flap-left 1.5s ease-in-out infinite;
+}
+
+.animate-wing-right {
+  transform-box: view-box;
+  transform-origin: 124px 104px;
+  animation: wing-flap-right 1.5s ease-in-out infinite;
 }
 
 /* Custom scrollbar for scrollable description lists */

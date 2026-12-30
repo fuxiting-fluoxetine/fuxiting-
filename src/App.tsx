@@ -29,6 +29,8 @@ import YouTubeMusicBox from './components/YouTubeMusicBox';
 import NotificationBell from './components/NotificationBell';
 import AccountSettingsModal from './components/AccountSettingsModal';
 import NobodyAskedSection from './components/NobodyAskedSection';
+import SnowfallBackground from './components/SnowfallBackground';
+import PawClickEffect from './components/PawClickEffect';
 import { 
   playPop, playSuccess, playUnlock, playError 
 } from './utils/audio';
@@ -870,6 +872,12 @@ export default function App() {
           <circle cx="56%" cy="77%" r="70" fill="#fff" opacity="0.4"/>
         </svg>
       </div>
+
+      {/* Falling White Snow Background */}
+      <SnowfallBackground />
+
+      {/* Tap / Click Bear Paw Print Effect */}
+      <PawClickEffect />
 
       {/* Sweet Custom Floating Toast Notification */}
       <AnimatePresence>
