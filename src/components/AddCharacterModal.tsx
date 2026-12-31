@@ -1,11 +1,19 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Copy, Check, Plus, Trash2, Upload, Link2, Volume2, X } from 'lucide-react';
-import { Character, CharacterCategory, CharacterExtraLink } from '../types';
+import { Character, CharacterCategory, CharacterExtraLink, PasswordStep } from '../types';
 import { playError, playPop, playSuccess } from '../utils/audio';
 import { getGoogleDriveDirectLink } from '../utils/drive';
 import { slugifyCharacterName, buildCharacterShareUrl } from '../utils/characterLink';
-import { normalizePasswordAnswer } from '../utils/passwordAnswer';
+import {
+  countStepsWords,
+  formatStepsAsQuestion,
+  MAX_PASSWORD_QUESTION_LENGTH,
+  MAX_PASSWORD_QUESTION_WORDS,
+  MAX_PASSWORD_STEPS,
+  normalizePasswordAnswer,
+  parseLegacyQuestionToSteps,
+} from '../utils/passwordAnswer';
 import { extractYouTubeSource } from './YouTubeMusicBox';
 import CharacterSoundButton, {
   MAX_SOUND_DATA_URL_LENGTH,
@@ -40,7 +48,7 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
   const [customLink, setCustomLink] = useState('');
   const [copiedLink, setCopiedLink] = useState(false);
   const [privacy, setPrivacy] = useState<'public' | 'private'>('public');
-  const [passwordQuestion, setPasswordQuestion] = useState('');
+  const [passwordSteps, setPasswordSteps] = useState<PasswordStep[]>([{ instruction: '', link: '' }]);
   const [password, setPassword] = useState('');
   const [isTrending, setIsTrending] = useState(false);
   const [isRecommended, setIsRecommended] = useState(false);
@@ -82,7 +90,16 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
       setCustomLink(editingCharacter.customLink || '');
       setCopiedLink(false);
       setPrivacy(editingCharacter.privacy);
-      setPasswordQuestion(editingCharacter.passwordQuestion || '');
+      if (Array.isArray(editingCharacter.passwordSteps) && editingCharacter.passwordSteps.length > 0) {
+        setPasswordSteps(
+          editingCharacter.passwordSteps.slice(0, MAX_PASSWORD_STEPS).map((step) => ({
+            instruction: step.instruction || '',
+            link: step.link || '',
+          }))
+        );
+      } else {
+        setPasswordSteps(parseLegacyQuestionToSteps(editingCharacter.passwordQuestion));
+      }
       setPassword(editingCharacter.password || '');
       setIsTrending(editingCharacter.isTrending || false);
       setIsRecommended(editingCharacter.isRecommended || false);
@@ -117,7 +134,7 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
       setCustomLink('');
       setCopiedLink(false);
       setPrivacy('public');
-      setPasswordQuestion('');
+      setPasswordSteps([{ instruction: '', link: '' }]);
       setPassword('');
       setIsTrending(false);
       setIsRecommended(false);
@@ -269,10 +286,28 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
           .filter((item) => item.url.length > 0)
       : [];
 
+    const cleanedSteps: PasswordStep[] =
+      privacy === 'private'
+        ? passwordSteps
+            .map((step) => ({
+              instruction: (step.instruction || '').trim(),
+              link: (step.link || '').trim(),
+            }))
+            .filter((step) => step.instruction.length > 0 || step.link.length > 0)
+            .map((step) => (step.link ? step : { instruction: step.instruction }))
+        : [];
+    const totalStepWords = countStepsWords(cleanedSteps);
     const normalizedAnswer = privacy === 'private' ? normalizePasswordAnswer(password) : '';
-    if (privacy === 'private' && (!passwordQuestion.trim() || !normalizedAnswer)) {
+    if (
+      privacy === 'private' &&
+      (cleanedSteps.length === 0 || !normalizedAnswer || totalStepWords > MAX_PASSWORD_QUESTION_WORDS)
+    ) {
+      playError();
       return;
     }
+
+    const joinedQuestion =
+      privacy === 'private' ? formatStepsAsQuestion(cleanedSteps).slice(0, MAX_PASSWORD_QUESTION_LENGTH) : '';
 
     const trimmedSoundUrl = soundUrl.trim();
     const resolvedSound = resolveCharacterSoundType(trimmedSoundUrl, soundType);
@@ -296,7 +331,8 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
       extraLinks: cleanedExtraLinks.length > 0 ? cleanedExtraLinks : editingCharacter ? [] : undefined,
       customLink: customLink.trim() || undefined,
       privacy,
-      passwordQuestion: privacy === 'private' ? passwordQuestion.trim() : '',
+      passwordQuestion: joinedQuestion,
+      passwordSteps: privacy === 'private' ? cleanedSteps : editingCharacter ? [] : undefined,
       password: normalizedAnswer,
       isTrending,
       isRecommended,
@@ -936,19 +972,108 @@ export default function AddCharacterModal({ isOpen, onClose, onSubmit, editingCh
                   className="overflow-hidden"
                 >
                   <div className="pt-2 space-y-3 bg-amber-50/40 border-2 border-amber-200 rounded-2xl p-3.5">
-                    <div>
-                      <label className="block text-xs font-bold text-amber-700 mb-1 uppercase tracking-wide">
-                        Câu hỏi mở khóa nhân vật *
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        maxLength={300}
-                        placeholder="Nhập câu hỏi gợi ý cho người xem..."
-                        value={passwordQuestion}
-                        onChange={(e) => setPasswordQuestion(e.target.value)}
-                        className="w-full px-4 py-2 border-2 border-amber-200 rounded-xl outline-none focus:border-amber-400 transition-colors text-sm font-medium text-stone-700 bg-white"
-                      />
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="block text-xs font-bold text-amber-700 uppercase tracking-wide">
+                          Các bước mở khóa nhân vật *
+                        </label>
+                        <span
+                          className={`text-[10.5px] font-bold whitespace-nowrap ${
+                            countStepsWords(passwordSteps) > MAX_PASSWORD_QUESTION_WORDS
+                              ? 'text-red-500'
+                              : 'text-amber-700/80'
+                          }`}
+                        >
+                          {countStepsWords(passwordSteps)}/{MAX_PASSWORD_QUESTION_WORDS} từ
+                        </span>
+                      </div>
+
+                      <div className="space-y-2">
+                        {passwordSteps.map((step, idx) => (
+                          <div
+                            key={idx}
+                            className="bg-white border-2 border-amber-200 rounded-xl p-2.5 space-y-2 shadow-2xs"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] font-bold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-md">
+                                Bước {idx + 1}
+                              </span>
+                              {passwordSteps.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    playPop();
+                                    setPasswordSteps((prev) => prev.filter((_, i) => i !== idx));
+                                  }}
+                                  className="p-1 text-stone-400 hover:text-red-500 hover:bg-red-50 rounded-lg cursor-pointer transition-colors"
+                                  title={`Xóa bước ${idx + 1}`}
+                                  aria-label={`Xóa bước ${idx + 1}`}
+                                >
+                                  <Trash2 size={13} />
+                                </button>
+                              )}
+                            </div>
+
+                            <textarea
+                              rows={2}
+                              required={idx === 0 && !(step.link || '').trim()}
+                              placeholder={
+                                idx === 0
+                                  ? 'Nhập nội dung bước 1 (vd: Nhấn vào link Shopee bên dưới)...'
+                                  : `Nhập nội dung bước ${idx + 1}...`
+                              }
+                              value={step.instruction}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setPasswordSteps((prev) =>
+                                  prev.map((item, i) =>
+                                    i === idx ? { ...item, instruction: val } : item
+                                  )
+                                );
+                              }}
+                              className="w-full px-3 py-2 border border-amber-200 rounded-lg outline-none focus:border-amber-400 transition-colors text-xs font-medium text-stone-700 bg-amber-50/20 leading-relaxed resize-y"
+                            />
+
+                            <div className="flex items-center gap-1.5">
+                              <Link2 size={13} className="text-orange-500 shrink-0" />
+                              <input
+                                type="text"
+                                placeholder="Link Shopee / liên kết cho bước này (tùy chọn)"
+                                value={step.link || ''}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setPasswordSteps((prev) =>
+                                    prev.map((item, i) =>
+                                      i === idx ? { ...item, link: val } : item
+                                    )
+                                  );
+                                }}
+                                className="flex-1 min-w-0 px-2.5 py-1.5 border border-amber-200 rounded-lg outline-none focus:border-orange-400 transition-colors text-[11px] font-medium text-stone-700 bg-white"
+                              />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      {passwordSteps.length < MAX_PASSWORD_STEPS && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            playPop();
+                            setPasswordSteps((prev) => [...prev, { instruction: '', link: '' }]);
+                          }}
+                          className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 bg-white hover:bg-amber-100/70 text-amber-800 border-2 border-dashed border-amber-300 rounded-xl text-xs font-bold cursor-pointer transition-colors"
+                        >
+                          <Plus size={14} />
+                          <span>Thêm bước</span>
+                        </button>
+                      )}
+
+                      {countStepsWords(passwordSteps) > MAX_PASSWORD_QUESTION_WORDS && (
+                        <p className="text-[10.5px] font-bold text-red-500">
+                          Tổng nội dung các bước đã vượt quá {MAX_PASSWORD_QUESTION_WORDS} từ, vui lòng rút gọn bớt nhé!
+                        </p>
+                      )}
                     </div>
 
                     <div>

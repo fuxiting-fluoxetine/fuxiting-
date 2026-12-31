@@ -5,6 +5,11 @@ export interface CharacterExtraLink {
   url: string;
 }
 
+export interface PasswordStep {
+  instruction: string;
+  link?: string;
+}
+
 export interface Character {
   id: string;
   name: string;
@@ -22,6 +27,7 @@ export interface Character {
   customLink?: string; // owner-created shareable character link or slug
   privacy: 'public' | 'private';
   passwordQuestion?: string; // hint/question shown to viewer when unlocking private character
+  passwordSteps?: PasswordStep[]; // structured step-by-step unlock cards with optional Shopee/external links
   password?: string;
   createdAt: string;
   isTrending?: boolean;

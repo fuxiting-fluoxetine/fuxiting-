@@ -1,10 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Check, Copy, Lock, MessageCircle, Share2, X } from 'lucide-react';
+import { Check, Copy, ExternalLink, Lock, MessageCircle, Share2, X } from 'lucide-react';
 import { Character } from '../types';
 import { playError, playPop, playUnlock } from '../utils/audio';
 import { buildCharacterWebUrl } from '../utils/characterLink';
-import { normalizePasswordAnswer } from '../utils/passwordAnswer';
+import {
+  normalizeExternalUrl,
+  normalizePasswordAnswer,
+  parseLegacyQuestionToSteps,
+  splitTextWithLinks,
+} from '../utils/passwordAnswer';
 import CharacterSoundButton from './CharacterSoundButton';
 import { isCharacterNew, isCharacterTrending } from '../utils/characterStatus';
 
@@ -108,11 +113,12 @@ export default function CharacterDetailModal({
     }
     const storedPassword = character.password || '';
     const trimmedInput = passwordInput.trim();
+    const hasQuestionOrSteps =
+      !!character.passwordQuestion ||
+      (Array.isArray(character.passwordSteps) && character.passwordSteps.length > 0);
     const isMatch =
       trimmedInput === storedPassword ||
-      (character.passwordQuestion
-        ? trimmedInput === normalizePasswordAnswer(storedPassword)
-        : false);
+      (hasQuestionOrSteps ? trimmedInput === normalizePasswordAnswer(storedPassword) : false);
 
     if (isMatch) {
       setIsUnlocked(true);
@@ -442,20 +448,95 @@ export default function CharacterDetailModal({
                       shakeError ? 'animate-bounce border-red-400' : ''
                     }`}
                   >
-                    {character.passwordQuestion ? (
-                      <div className="bg-white border border-pink-light rounded-xl px-2.5 py-1.5 text-center space-y-0.5">
-                        <p className="text-[11px] font-bold text-pink-dark break-words">
-                          Câu hỏi: {character.passwordQuestion}
-                        </p>
-                        <p className="text-[10px] font-semibold text-stone-400">
-                          (Đáp án viết thường, không dấu, không cách)
-                        </p>
-                      </div>
-                    ) : (
-                      <p className="text-[11px] font-bold text-pink-dark text-center">
-                        Mật khẩu để xem liên kết:
-                      </p>
-                    )}
+                    {(() => {
+                      const stepsToDisplay =
+                        Array.isArray(character.passwordSteps) && character.passwordSteps.length > 0
+                          ? character.passwordSteps
+                          : character.passwordQuestion
+                            ? parseLegacyQuestionToSteps(character.passwordQuestion)
+                            : [];
+
+                      if (stepsToDisplay.length === 0) {
+                        return (
+                          <p className="text-[11px] font-bold text-pink-dark text-center">
+                            Mật khẩu để xem liên kết:
+                          </p>
+                        );
+                      }
+
+                      return (
+                        <div className="space-y-2">
+                          <div className="space-y-1.5 max-h-56 overflow-y-auto custom-scrollbar pr-0.5">
+                            {stepsToDisplay.map((step, idx) => {
+                              const resolvedLink = normalizeExternalUrl(step.link);
+                              return (
+                                <div
+                                  key={idx}
+                                  className="bg-white border border-pink-light rounded-xl px-3 py-2 text-left space-y-1.5 shadow-2xs"
+                                >
+                                  <div className="flex items-start gap-2">
+                                    <span className="shrink-0 mt-0.5 bg-pink-light text-pink-dark text-[9.5px] font-bold px-1.5 py-0.5 rounded-md whitespace-nowrap">
+                                      Bước {idx + 1}
+                                    </span>
+                                    {step.instruction && (
+                                      <p className="text-[11px] font-semibold text-stone-700 leading-relaxed whitespace-pre-wrap break-words flex-1 min-w-0">
+                                        {splitTextWithLinks(step.instruction).map((seg, segIdx) =>
+                                          seg.type === 'link' && seg.href ? (
+                                            <a
+                                              key={segIdx}
+                                              href={seg.href}
+                                              target="_blank"
+                                              rel="noopener noreferrer"
+                                              onClick={(e) => {
+                                                e.stopPropagation();
+                                                playPop();
+                                              }}
+                                              className={`inline-flex items-center gap-0.5 font-bold underline break-all transition-colors ${
+                                                seg.isShopee
+                                                  ? 'text-orange-600 hover:text-orange-700 decoration-orange-300'
+                                                  : 'text-sky-600 hover:text-sky-700 decoration-sky-300'
+                                              }`}
+                                            >
+                                              <span>{seg.value}</span>
+                                              <ExternalLink size={10} className="inline shrink-0" />
+                                            </a>
+                                          ) : (
+                                            <React.Fragment key={segIdx}>{seg.value}</React.Fragment>
+                                          )
+                                        )}
+                                      </p>
+                                    )}
+                                  </div>
+
+                                  {resolvedLink && (
+                                    <a
+                                      href={resolvedLink.href}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        playPop();
+                                      }}
+                                      className={`w-full inline-flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg text-[11px] font-bold transition-colors border ${
+                                        resolvedLink.isShopee
+                                          ? 'bg-orange-50 hover:bg-orange-100 text-orange-600 border-orange-200'
+                                          : 'bg-sky-50 hover:bg-sky-100 text-sky-700 border-sky-200'
+                                      }`}
+                                    >
+                                      <span>{resolvedLink.isShopee ? 'Mở link Shopee' : 'Mở liên kết'}</span>
+                                      <ExternalLink size={11} className="shrink-0" />
+                                    </a>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                          <p className="text-[10px] font-semibold text-stone-400 text-center">
+                            (Đáp án viết thường, không dấu, không cách)
+                          </p>
+                        </div>
+                      );
+                    })()}
                     <div className="flex gap-1.5">
                       <input
                         type="text"

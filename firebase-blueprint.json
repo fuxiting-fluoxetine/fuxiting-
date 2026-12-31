@@ -56,7 +56,8 @@
       "properties": {
         "name": { "type": "string", "maxLength": 100 },
         "privacy": { "type": "string", "enum": ["public", "private"] },
-        "passwordQuestion": { "type": "string", "maxLength": 300 },
+        "passwordQuestion": { "type": "string", "maxLength": 3000 },
+        "passwordSteps": { "type": "array" },
         "createdAt": { "type": "string" },
         "nominations": { "type": "number" },
         "commentsCount": { "type": "number" },

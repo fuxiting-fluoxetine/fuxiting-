@@ -165,9 +165,8 @@ export default function BearHeader({ characters, onSelectCharacter, user, onRequ
       return;
     }
 
-    // Every 5th click -> recommend 1 public character and navigate directly to it
-    const publicChars = characters.filter((c) => c.privacy === 'public');
-    if (publicChars.length === 0) {
+    // Every 5th click -> randomly recommend 1 character (including password-protected ones)
+    if (characters.length === 0) {
       const rollbackCount = nextCount - CLICKS_PER_RECOMMENDATION;
       const rollbackState: BearDailyState = {
         date: today,
@@ -178,14 +177,14 @@ export default function BearHeader({ characters, onSelectCharacter, user, onRequ
       saveBearDailyState(user, rollbackState);
       setHasNoMatch(true);
       playError();
-      showBearToast('Chưa có nhân vật công khai nào để đề xuất.');
+      showBearToast('Chưa có nhân vật nào để đề xuất.');
       return;
     }
 
-    const remainingChars = publicChars.filter(
+    const remainingChars = characters.filter(
       (c) => !daily.recommendedCharIds.includes(c.id)
     );
-    const pool = remainingChars.length > 0 ? remainingChars : publicChars;
+    const pool = remainingChars.length > 0 ? remainingChars : characters;
     const selected = pool[Math.floor(Math.random() * pool.length)];
 
     const nextIds = [...daily.recommendedCharIds, selected.id].slice(
